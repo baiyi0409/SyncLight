@@ -21,6 +21,8 @@ using SyncLight.Common;
 using Microsoft.Extensions.Configuration;
 using SyncLight.ViewModels.Settings;
 using SyncLight.Services.SyncSnackbarService;
+using SyncLight.Services.SettingsService;
+using SyncLight.Services.LightEngine;
 
 namespace SyncLight
 {
@@ -101,24 +103,18 @@ namespace SyncLight
             services.AddSingleton<ISnackbarService, SyncSnackbarService>();
             services.AddSingleton<IContentDialogService, ContentDialogService>();
             services.AddSingleton<ScreenEdgeColor>();
+            services.AddSingleton<ISettingsService, SettingsService>();
 
-            //AdaLight
-            services.AddSingleton<Adalight>(sp => 
-            {
-                //var config = sp.GetRequiredService<IConfiguration>();
-                //string port = config["Adalight:Port"] ?? "COM3";
-                //int ledCount = config.GetValue<int>("Adalight:LedCount", 60);
-
-                var adalight = new Adalight("COM3", 180);
-                return adalight;
-            });
+            //AdaLight：端口/波特率/灯珠数在连接前由界面配置，这里只创建空实例
+            services.AddSingleton<Adalight>(_ => new Adalight());
+            services.AddSingleton<LightEngine>();
 
             //本地化语言服务
             services.AddSingleton<ILocalizationService, LocalizationService>();
 
             //注册视图模型
             services.AddTransient<IMainViewModel, MainViewModel>();
-            services.AddTransient<IHomeViewModel, HomeViewModel>();
+            services.AddSingleton<IHomeViewModel, HomeViewModel>();
             services.AddTransient<ISettingsViewModel, SettingsViewModel>();
 
             //注册视图

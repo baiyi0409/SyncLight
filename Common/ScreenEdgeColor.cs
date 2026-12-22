@@ -1,181 +1,253 @@
-﻿using System;
-using System.Collections.Generic;
+﻿using SyncLight.Models;
+using System.Drawing;
 using System.Drawing.Imaging;
-using System.Linq;
 using System.Runtime.InteropServices;
-using System.Text;
-using System.Threading.Tasks;
+using System.Windows.Forms;
 
 namespace SyncLight.Common
 {
-    public class ScreenEdgeColor
+    /// <summary>
+    /// 屏幕边缘取色：只截取所选屏幕四周的窄条带，按灯珠数量分配每条边的灯珠并逐颗取样。
+    /// </summary>
+    public class ScreenEdgeColor : IDisposable
     {
-        public List<Color> GetScreenColor()
-        {
-            var colors = new List<Color>();
+        private readonly object _sync = new();
+        private readonly Dictionary<ScreenEdge, StripBuffer> _buffers = new();
+        private bool _disposed;
 
-            // 获取主屏幕信息
-            var screen = System.Windows.Forms.Screen.PrimaryScreen;
+        /// <summary>
+        /// 每条边复用的位图缓冲，避免每帧重复分配
+        /// </summary>
+        private sealed class StripBuffer : IDisposable
+        {
+            public Bitmap? Bitmap;
+            public Graphics? Graphics;
+            public byte[] Pixels = Array.Empty<byte>();
+            public int Width;
+            public int Height;
+            public int Stride;
+
+            public void EnsureSize(int width, int height)
+            {
+                if (Bitmap != null && Width == width && Height == height)
+                    return;
+
+                Dispose();
+                Width = width;
+                Height = height;
+                Bitmap = new Bitmap(width, height, PixelFormat.Format32bppArgb);
+                Graphics = Graphics.FromImage(Bitmap);
+            }
+
+            public void Dispose()
+            {
+                Graphics?.Dispose();
+                Bitmap?.Dispose();
+                Graphics = null;
+                Bitmap = null;
+            }
+        }
+
+        /// <summary>
+        /// 按取样配置获取一圈灯珠颜色。返回的颜色数量等于 settings.LedCount。
+        /// 布局顺序由 <see cref="LayoutCalculator"/> 决定。
+        /// </summary>
+        public List<Color> GetScreenColor(SamplingSettings settings)
+        {
+            if (settings == null)
+                throw new ArgumentNullException(nameof(settings));
+
+            // 快照一份，避免调用方在取样过程中修改参数
+            var cfg = settings.Clone();
+            cfg.Normalize();
+
+            var screen = ResolveScreen(cfg.ScreenDeviceName);
             var bounds = screen.Bounds;
             int screenWidth = bounds.Width;
             int screenHeight = bounds.Height;
 
-            // 创建位图捕获屏幕
-            using (Bitmap bitmap = new Bitmap(screenWidth, screenHeight, PixelFormat.Format32bppArgb))
+            int maxInset = Math.Max(0, Math.Min(screenWidth, screenHeight) - 1);
+            int offset = Math.Clamp(cfg.EdgeOffset, 0, maxInset);
+            int maxDepth = Math.Max(1, Math.Min(screenWidth, screenHeight) - offset);
+            int depth = Math.Clamp(cfg.SampleDepth, 1, maxDepth);
+
+            var segments = LayoutCalculator.Build(cfg, screenWidth, screenHeight);
+
+            lock (_sync)
             {
-                using (Graphics g = Graphics.FromImage(bitmap))
+                if (_disposed)
+                    throw new ObjectDisposedException(nameof(ScreenEdgeColor));
+
+                var colors = new Color[cfg.LedCount];
+                foreach (var segment in segments)
                 {
-                    // 捕获当前屏幕内容
-                    g.CopyFromScreen(bounds.X, bounds.Y, 0, 0, bounds.Size, CopyPixelOperation.SourceCopy);
+                    if (segment.Count <= 0)
+                        continue;
+
+                    // 每条边只截一次图，然后从缓冲里给该段的灯珠取样
+                    var buffer = CaptureEdge(segment.Edge, bounds, screenWidth, screenHeight, offset, depth);
+
+                    for (int local = 0; local < segment.Count; local++)
+                    {
+                        int ledIndex = segment.LedStart + local;
+                        if (ledIndex >= colors.Length)
+                            break;
+
+                        double ratio = LayoutCalculator.GetRatio(segment, local);
+                        colors[ledIndex] = SampleFromBuffer(buffer, segment.Edge, ratio, cfg.SaturationFactor);
+                    }
                 }
 
-                BitmapData data = bitmap.LockBits(
-                    new Rectangle(0, 0, screenWidth, screenHeight),
+                return colors.ToList();
+            }
+        }
+
+        private StripBuffer CaptureEdge(ScreenEdge edge, Rectangle bounds, int screenWidth, int screenHeight,
+            int offset, int depth)
+        {
+            int srcX, srcY, stripWidth, stripHeight;
+            switch (edge)
+            {
+                case ScreenEdge.Top:
+                    srcX = bounds.X;
+                    srcY = bounds.Y + offset;
+                    stripWidth = screenWidth;
+                    stripHeight = Math.Min(depth, screenHeight - offset);
+                    break;
+                case ScreenEdge.Bottom:
+                    srcX = bounds.X;
+                    srcY = bounds.Y + screenHeight - offset - depth;
+                    stripWidth = screenWidth;
+                    stripHeight = Math.Min(depth, screenHeight - offset);
+                    break;
+                case ScreenEdge.Left:
+                    srcX = bounds.X + offset;
+                    srcY = bounds.Y;
+                    stripWidth = Math.Min(depth, screenWidth - offset);
+                    stripHeight = screenHeight;
+                    break;
+                default: // Right
+                    srcX = bounds.X + screenWidth - offset - depth;
+                    srcY = bounds.Y;
+                    stripWidth = Math.Min(depth, screenWidth - offset);
+                    stripHeight = screenHeight;
+                    break;
+            }
+
+            return Capture(edge, srcX, srcY, stripWidth, stripHeight);
+        }
+
+        private static Color SampleFromBuffer(StripBuffer buffer, ScreenEdge edge, double ratio, float saturationFactor)
+        {
+            int r = 0, g = 0, b = 0, n = 0;
+            bool horizontal = edge is ScreenEdge.Top or ScreenEdge.Bottom;
+
+            if (horizontal)
+            {
+                int x = Math.Clamp((int)Math.Round(ratio * (buffer.Width - 1)), 0, buffer.Width - 1);
+                for (int dy = 0; dy < buffer.Height; dy++)
+                {
+                    int idx = dy * buffer.Stride + x * 4;
+                    b += buffer.Pixels[idx];
+                    g += buffer.Pixels[idx + 1];
+                    r += buffer.Pixels[idx + 2];
+                    n++;
+                }
+            }
+            else
+            {
+                int y = Math.Clamp((int)Math.Round(ratio * (buffer.Height - 1)), 0, buffer.Height - 1);
+                for (int dx = 0; dx < buffer.Width; dx++)
+                {
+                    int idx = y * buffer.Stride + dx * 4;
+                    b += buffer.Pixels[idx];
+                    g += buffer.Pixels[idx + 1];
+                    r += buffer.Pixels[idx + 2];
+                    n++;
+                }
+            }
+
+            if (n == 0)
+                return Color.Black;
+
+            var color = Color.FromArgb(255, r / n, g / n, b / n);
+            return Math.Abs(saturationFactor - 1f) < 0.001f ? color : AdjustSaturation(color, saturationFactor);
+        }
+
+        /// <summary>
+        /// 截取一条边带到缓冲位图并拷贝像素数据。调用方需持有 _sync 锁。
+        /// </summary>
+        private StripBuffer Capture(ScreenEdge edge, int srcX, int srcY, int width, int height)
+        {
+            if (!_buffers.TryGetValue(edge, out var buffer))
+            {
+                buffer = new StripBuffer();
+                _buffers[edge] = buffer;
+            }
+
+            buffer.EnsureSize(width, height);
+
+            try
+            {
+                buffer.Graphics!.CopyFromScreen(srcX, srcY, 0, 0, new Size(width, height), CopyPixelOperation.SourceCopy);
+
+                var data = buffer.Bitmap!.LockBits(
+                    new Rectangle(0, 0, width, height),
                     ImageLockMode.ReadOnly,
                     PixelFormat.Format32bppArgb);
 
-                var totalColors = 35;
-                var isThreeEdges = true;
-                //消除黑边
-                int EdgeOffset = 5;
-
                 try
                 {
-                    if (isThreeEdges)
-                    {
-                        // 三边采样（上、左、右）
-                        double topLength = screenWidth;
-                        double leftLength = screenHeight;
-                        double rightLength = screenHeight;
-                        double totalLength = topLength + leftLength + rightLength;
+                    int stride = Math.Abs(data.Stride);
+                    int required = stride * height;
+                    if (buffer.Pixels.Length < required)
+                        buffer.Pixels = new byte[required];
 
-                        int topCount = (int)Math.Round(totalColors * topLength / totalLength);
-                        int leftCount = (int)Math.Round(totalColors * leftLength / totalLength);
-                        int rightCount = totalColors - topCount - leftCount;
-
-                        // 采样右边缘
-                        for (int i = 0; i < rightCount; i++)
-                        {
-                            double ratio = rightCount > 1 ? (double)i / (rightCount - 1) : 0.5;
-                            int y = (int)((screenHeight - EdgeOffset) * ratio);
-                            Color rawColor = GetPixel(data, screenWidth - EdgeOffset, y);
-                            colors.Add(AdjustSaturation(rawColor, SaturationFactor));
-                        }
-
-                        // 采样上边缘
-                        for (int i = 0; i < topCount; i++)
-                        {
-                            double ratio = topCount > 1 ? (double)i / (topCount - 1) : 0.5;
-                            int x = (int)((screenWidth - EdgeOffset) * ratio);
-                            Color rawColor = GetPixel(data, x, 0);
-                            colors.Add(AdjustSaturation(rawColor, SaturationFactor));
-                        }
-
-                        // 采样左边缘
-                        for (int i = 0; i < leftCount; i++)
-                        {
-                            double ratio = leftCount > 1 ? (double)i / (leftCount - 1) : 0.5;
-                            int y = (int)((screenHeight - EdgeOffset) * ratio);
-                            Color rawColor = GetPixel(data, 0, y);
-                            colors.Add(AdjustSaturation(rawColor, SaturationFactor));
-                        }
-                    }
-                    else
-                    {
-                        // 四边采样（上、左、右、下）
-                        double topLength = screenWidth;
-                        double bottomLength = screenWidth;
-                        double leftLength = screenHeight;
-                        double rightLength = screenHeight;
-                        double totalLength = topLength + bottomLength + leftLength + rightLength;
-
-                        int topCount = (int)Math.Round(totalColors * topLength / totalLength);
-                        int bottomCount = (int)Math.Round(totalColors * bottomLength / totalLength);
-                        int leftCount = (int)Math.Round(totalColors * leftLength / totalLength);
-                        int rightCount = totalColors - topCount - bottomCount - leftCount;
-
-                        // 采样右边缘
-                        for (int i = 0; i < rightCount; i++)
-                        {
-                            double ratio = rightCount > 1 ? (double)i / (rightCount - 1) : 0.5;
-                            int y = (int)((screenHeight - EdgeOffset) * ratio);
-                            Color rawColor = GetPixel(data, screenWidth - EdgeOffset, y);
-                            colors.Add(AdjustSaturation(rawColor, SaturationFactor));
-                        }
-
-                        // 采样上边缘
-                        for (int i = 0; i < topCount; i++)
-                        {
-                            double ratio = topCount > 1 ? (double)i / (topCount - 1) : 0.5;
-                            int x = (int)((screenWidth - EdgeOffset) * ratio);
-                            Color rawColor = GetPixel(data, x, 0);
-                            colors.Add(AdjustSaturation(rawColor, SaturationFactor));
-                        }
-
-                        // 采样左边缘
-                        for (int i = 0; i < leftCount; i++)
-                        {
-                            double ratio = leftCount > 1 ? (double)i / (leftCount - 1) : 0.5;
-                            int y = (int)((screenHeight - EdgeOffset) * ratio);
-                            Color rawColor = GetPixel(data, 0, y);
-                            colors.Add(AdjustSaturation(rawColor, SaturationFactor));
-                        }
-
-                        // 采样下边缘
-                        for (int i = 0; i < bottomCount; i++)
-                        {
-                            double ratio = bottomCount > 1 ? (double)i / (bottomCount - 1) : 0.5;
-                            int x = (int)((screenWidth - EdgeOffset) * ratio);
-                            Color rawColor = GetPixel(data, x, screenHeight - EdgeOffset);
-                            colors.Add(AdjustSaturation(rawColor, SaturationFactor));
-                        }
-                    }
+                    Marshal.Copy(data.Scan0, buffer.Pixels, 0, required);
+                    buffer.Stride = stride;
                 }
                 finally
                 {
-                    // 解锁位图数据
-                    bitmap.UnlockBits(data);
+                    buffer.Bitmap.UnlockBits(data);
                 }
-
-                return colors;
             }
+            catch (Exception)
+            {
+                // 截图失败（例如锁屏、显卡驱动异常）时返回黑色，避免读到旧数据或越界
+                int stride = Math.Max(buffer.Stride, width * 4);
+                int required = stride * height;
+                if (buffer.Pixels.Length < required)
+                    buffer.Pixels = new byte[required];
+                Array.Clear(buffer.Pixels, 0, buffer.Pixels.Length);
+                buffer.Stride = stride;
+            }
+
+            return buffer;
         }
 
-        private Color GetPixel(BitmapData data, int x, int y)
+        private static Screen ResolveScreen(string? deviceName)
         {
-            int stride = Math.Abs(data.Stride);
-            IntPtr scan0 = data.Scan0;
+            var screens = Screen.AllScreens;
+            if (!string.IsNullOrWhiteSpace(deviceName))
+            {
+                var match = screens.FirstOrDefault(s =>
+                    string.Equals(s.DeviceName, deviceName, StringComparison.OrdinalIgnoreCase));
+                if (match != null)
+                    return match;
+            }
 
-            int byteOffset = y * stride + x * 4;
-            byte[] pixelData = new byte[4];
-            Marshal.Copy(scan0 + byteOffset, pixelData, 0, 4);
-
-            return Color.FromArgb(
-                pixelData[3],  // A
-                pixelData[2],  // R
-                pixelData[1],  // G
-                pixelData[0]   // B
-            );
+            return Screen.PrimaryScreen ?? screens.First();
         }
-
-
-        // 饱和度增强系数 (1.0 = 原色, 1.5 = 增加50%, 2.0 = 翻倍)
-        // 建议范围: 1.2f ~ 2.5f，过高会导致颜色失真或出现噪点
-        private const float SaturationFactor = 2f;
 
         /// <summary>
-        /// 调整颜色的饱和度
+        /// 调整颜色的饱和度。
         /// </summary>
         /// <param name="color">原始颜色</param>
-        /// <param name="factor">饱和度系数 (1.0=不变, >1.0=增加, <1.0=降低)</param>
-        /// <returns>调整后的颜色</returns>
-        private Color AdjustSaturation(Color color, float factor)
+        /// <param name="factor">饱和度系数 (1.0=不变, &gt;1.0=增加, &lt;1.0=降低)</param>
+        private static Color AdjustSaturation(Color color, float factor)
         {
-            // 如果是灰度色或透明度为0，直接返回，避免计算错误或无意义
-            if (color.R == color.G && color.G == color.B || color.A == 0)
-            {
+            if ((color.R == color.G && color.G == color.B) || color.A == 0)
                 return color;
-            }
 
             // 1. RGB 转 HSL
             float r = color.R / 255f;
@@ -209,7 +281,8 @@ namespace SyncLight.Common
 
             // 2. 调整饱和度
             s *= factor;
-            if (s > 1f) s = 1f; // 限制最大值为1，防止溢出
+            if (s > 1f) s = 1f;
+            if (s < 0f) s = 0f;
 
             // 3. HSL 转 RGB
             float rNew, gNew, bNew;
@@ -230,13 +303,12 @@ namespace SyncLight.Common
 
             return Color.FromArgb(
                 color.A,
-                (int)(rNew * 255f + 0.5f),
-                (int)(gNew * 255f + 0.5f),
-                (int)(bNew * 255f + 0.5f)
-            );
+                Math.Clamp((int)(rNew * 255f + 0.5f), 0, 255),
+                Math.Clamp((int)(gNew * 255f + 0.5f), 0, 255),
+                Math.Clamp((int)(bNew * 255f + 0.5f), 0, 255));
         }
 
-        private float HueToRgb(float p, float q, float t)
+        private static float HueToRgb(float p, float q, float t)
         {
             if (t < 0f) t += 1f;
             if (t > 1f) t -= 1f;
@@ -244,6 +316,19 @@ namespace SyncLight.Common
             if (t < 1f / 2f) return q;
             if (t < 2f / 3f) return p + (q - p) * (2f / 3f - t) * 6f;
             return p;
+        }
+
+        public void Dispose()
+        {
+            lock (_sync)
+            {
+                if (_disposed)
+                    return;
+                _disposed = true;
+                foreach (var buffer in _buffers.Values)
+                    buffer.Dispose();
+                _buffers.Clear();
+            }
         }
     }
 }

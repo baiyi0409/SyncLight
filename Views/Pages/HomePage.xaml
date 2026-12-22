@@ -2,6 +2,7 @@
     x:Class="SyncLight.Views.Pages.HomePage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="clr-namespace:SyncLight.Controls"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:enums="clr-namespace:SyncLight.Enums"
     xmlns:i="http://schemas.microsoft.com/xaml/behaviors"
@@ -23,9 +24,9 @@
 
         <Grid Grid.Column="0">
             <Grid.RowDefinitions>
-                <RowDefinition />
-                <RowDefinition />
-                <RowDefinition />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
             <Grid Grid.Row="0">
@@ -81,18 +82,8 @@
                                     <TextBlock
                                         Margin="10,0,0,0"
                                         FontSize="16"
-                                        Foreground="{DynamicResource CardForeground}">
-                                        <TextBlock.Style>
-                                            <Style TargetType="TextBlock">
-                                                <Setter Property="Text" Value="USB 未连接" />
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding Dev_IsOpen}" Value="True">
-                                                        <Setter Property="Text" Value="USB 已连接" />
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </TextBlock.Style>
-                                    </TextBlock>
+                                        Foreground="{DynamicResource CardForeground}"
+                                        Text="{Binding Dev_StatusText}" />
                                 </StackPanel>
 
                                 <StackPanel Margin="0,12,0,0" Orientation="Horizontal">
@@ -142,6 +133,7 @@
                                 VerticalAlignment="Top"
                                 FontSize="72"
                                 Foreground="{DynamicResource CardForeground}"
+                                IsHitTestVisible="False"
                                 Symbol="TvUsb48" />
                         </Grid>
                     </Border>
@@ -173,10 +165,36 @@
                                         FontSize="16"
                                         Foreground="{DynamicResource CardForeground}"
                                         Text="COM端口" />
-                                    <ui:TextBox
+                                    <ComboBox
                                         Margin="10,0,0,0"
-                                        IsEnabled="False"
-                                        Text="{Binding Dev_Port}" />
+                                        MinWidth="150"
+                                        IsEnabled="{Binding IsDeviceConfigEditable}"
+                                        ItemsSource="{Binding AvailablePorts}"
+                                        SelectedValuePath="PortName"
+                                        SelectedValue="{Binding Dev_Port, Mode=TwoWay}">
+                                        <ComboBox.ItemTemplate>
+                                            <DataTemplate>
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="{Binding PortName}" />
+                                                    <TextBlock
+                                                        Margin="8,0,0,0"
+                                                        FontSize="12"
+                                                        Opacity="0.7"
+                                                        Text="{Binding Description}" />
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ComboBox.ItemTemplate>
+                                    </ComboBox>
+                                    <Button
+                                        Margin="8,0,0,0"
+                                        Width="32"
+                                        Height="32"
+                                        Padding="0"
+                                        Command="{Binding RefreshPortsCommand}"
+                                        IsEnabled="{Binding IsDeviceConfigEditable}"
+                                        ToolTip="刷新串口列表">
+                                        <ui:SymbolIcon Symbol="ArrowSync24" />
+                                    </Button>
                                 </StackPanel>
 
                                 <StackPanel Margin="0,10,0,0" Orientation="Horizontal">
@@ -185,10 +203,13 @@
                                         FontSize="16"
                                         Foreground="{DynamicResource CardForeground}"
                                         Text="波特率" />
-                                    <ui:TextBox
-                                        Margin="10,0,0,0"
-                                        IsEnabled="False"
-                                        Text="{Binding Dev_BaudRate}" />
+                                    <ComboBox
+                                        Margin="24,0,0,0"
+                                        MinWidth="150"
+                                        IsEditable="True"
+                                        IsEnabled="{Binding IsDeviceConfigEditable}"
+                                        ItemsSource="{Binding BaudRates}"
+                                        Text="{Binding Dev_BaudRateText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                                 </StackPanel>
                             </StackPanel>
 
@@ -210,7 +231,9 @@
                                 VerticalAlignment="Top"
                                 FontSize="72"
                                 Foreground="{DynamicResource CardForeground}"
-                                Symbol="BranchCompare24" />
+                                Symbol="BranchCompare24"
+                                IsHitTestVisible="False"
+                                Opacity="0.45" />
                         </Grid>
                     </Border>
                 </UniformGrid>
@@ -374,7 +397,7 @@
                                     DockPanel.Dock="Bottom"
                                     FontSize="16"
                                     Foreground="{DynamicResource CardForeground}"
-                                    Text="{Binding ElementName=AmountNumber, Path=Value}" />
+                                    Text="{Binding LightAmount}" />
                             </Grid>
                         </Border>
 
@@ -383,8 +406,9 @@
                                 <ui:NumberBox
                                     x:Name="AmountNumber"
                                     MinWidth="150"
-                                    Minimum="0"
-                                    Value="{Binding LightAmount}" />
+                                    Minimum="1"
+                                    Maximum="2048"
+                                    Value="{Binding LightAmount, Mode=TwoWay}" />
                             </ui:Flyout>
                         </Border>
                     </Grid>
@@ -456,7 +480,7 @@
                 </UniformGrid>
             </Grid>
 
-            <Grid Grid.Row="3" Margin="0,0,0,20">
+            <Grid Grid.Row="2" Margin="0,0,0,20">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
                     <RowDefinition />
@@ -468,42 +492,294 @@
                     Foreground="{DynamicResource CardForeground}"
                     Text="辅助设置" />
 
-                <ScrollViewer Grid.Row="1">
+                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Auto">
                     <StackPanel
                         Margin="0,0,10,0"
                         VerticalAlignment="Top"
                         Orientation="Horizontal">
+
+                        <!--  布局示意图  -->
                         <Border
-                            Width="220"
-                            Height="100"
+                            Width="300"
+                            Height="230"
                             Margin="10"
+                            Padding="14,10"
                             Background="{DynamicResource CardBackground}"
                             CornerRadius="16">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition />
+                                </Grid.RowDefinitions>
+                                <TextBlock
+                                    FontSize="15"
+                                    Foreground="{DynamicResource CardForeground}"
+                                    Text="布局示意" />
+                                <controls:LayoutPreview
+                                    Grid.Row="1"
+                                    Margin="0,4,0,0"
+                                    ScreenHeight="{Binding SelectedScreen.Bounds.Height}"
+                                    ScreenWidth="{Binding SelectedScreen.Bounds.Width}"
+                                    Settings="{Binding CurrentSampling}" />
+                            </Grid>
                         </Border>
+
+                        <!--  取色校准  -->
                         <Border
-                            Width="220"
-                            Height="100"
+                            Width="230"
+                            Height="230"
                             Margin="10"
+                            Padding="14,10"
                             Background="{DynamicResource CardBackground}"
-                            CornerRadius="16" />
-                        <Border
-                            Width="220"
-                            Height="100"
-                            Margin="10"
-                            Background="{DynamicResource CardBackground}"
-                            CornerRadius="16" />
+                            CornerRadius="16">
+                            <StackPanel>
+                                <TextBlock
+                                    FontSize="15"
+                                    Foreground="{DynamicResource CardForeground}"
+                                    Text="取色校准" />
+                                <Grid Margin="0,6,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+                                    <TextBlock
+                                        VerticalAlignment="Center"
+                                        FontSize="13"
+                                        Foreground="{DynamicResource CardForeground}"
+                                        Text="内缩(px)" />
+                                    <ui:NumberBox
+                                        Grid.Column="1"
+                                        Margin="8,0,0,0"
+                                        Maximum="512"
+                                        Minimum="0"
+                                        Value="{Binding EdgeOffset, Mode=TwoWay}" />
+                                    <TextBlock
+                                        Grid.Row="1"
+                                        VerticalAlignment="Center"
+                                        FontSize="13"
+                                        Foreground="{DynamicResource CardForeground}"
+                                        Text="采样厚度" />
+                                    <ui:NumberBox
+                                        Grid.Row="1"
+                                        Grid.Column="1"
+                                        Margin="8,0,0,0"
+                                        Maximum="64"
+                                        Minimum="1"
+                                        Value="{Binding SampleDepth, Mode=TwoWay}" />
+                                </Grid>
+                                <TextBlock
+                                    Margin="0,8,0,0"
+                                    FontSize="13"
+                                    Foreground="{DynamicResource CardForeground}"
+                                    Text="{Binding SaturationFactor, StringFormat=饱和度 {0:F2}}" />
+                                <Slider
+                                    Margin="0,2,0,0"
+                                    Maximum="3"
+                                    Minimum="0.5"
+                                    SmallChange="0.05"
+                                    Value="{Binding SaturationFactor, Mode=TwoWay}" />
+                            </StackPanel>
+                        </Border>
+
+                        <!--  输出校准  -->
                         <Border
                             Width="250"
-                            Height="100"
+                            Height="230"
                             Margin="10"
+                            Padding="14,10"
                             Background="{DynamicResource CardBackground}"
-                            CornerRadius="16" />
+                            CornerRadius="16">
+                            <StackPanel>
+                                <TextBlock
+                                    FontSize="15"
+                                    Foreground="{DynamicResource CardForeground}"
+                                    Text="输出校准" />
+                                <TextBlock
+                                    Margin="0,6,0,0"
+                                    FontSize="13"
+                                    Foreground="{DynamicResource CardForeground}"
+                                    Text="{Binding BrightnessPercent, StringFormat=亮度 {0:F0}%}" />
+                                <Slider
+                                    Maximum="100"
+                                    Minimum="0"
+                                    Value="{Binding BrightnessPercent, Mode=TwoWay}" />
+                                <TextBlock
+                                    Margin="0,2,0,0"
+                                    FontSize="13"
+                                    Foreground="{DynamicResource CardForeground}"
+                                    Text="{Binding Gamma, StringFormat=Gamma {0:F2}}" />
+                                <Slider
+                                    Maximum="3"
+                                    Minimum="0.5"
+                                    SmallChange="0.05"
+                                    Value="{Binding Gamma, Mode=TwoWay}" />
+                                <TextBlock
+                                    Margin="0,2,0,0"
+                                    FontSize="13"
+                                    Foreground="{DynamicResource CardForeground}"
+                                    Text="{Binding SmoothingPercent, StringFormat=平滑 {0:F0}%}" />
+                                <Slider
+                                    Maximum="90"
+                                    Minimum="0"
+                                    Value="{Binding SmoothingPercent, Mode=TwoWay}" />
+                            </StackPanel>
+                        </Border>
+
+                        <!--  颜色与帧率  -->
                         <Border
                             Width="250"
-                            Height="100"
+                            Height="230"
                             Margin="10"
+                            Padding="14,10"
                             Background="{DynamicResource CardBackground}"
-                            CornerRadius="16" />
+                            CornerRadius="16">
+                            <StackPanel>
+                                <TextBlock
+                                    FontSize="15"
+                                    Foreground="{DynamicResource CardForeground}"
+                                    Text="颜色校准" />
+                                <StackPanel Margin="0,6,0,0" Orientation="Horizontal">
+                                    <TextBlock
+                                        VerticalAlignment="Center"
+                                        FontSize="13"
+                                        Foreground="{DynamicResource CardForeground}"
+                                        Text="颜色顺序" />
+                                    <ComboBox
+                                        Margin="10,0,0,0"
+                                        MinWidth="90"
+                                        ItemsSource="{Binding ColorOrders}"
+                                        SelectedItem="{Binding SelectedColorOrder, Mode=TwoWay}" />
+                                </StackPanel>
+                                <Grid Margin="0,6,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                        <RowDefinition Height="Auto" />
+                                    </Grid.RowDefinitions>
+                                    <TextBlock
+                                        VerticalAlignment="Center"
+                                        FontSize="13"
+                                        Foreground="{DynamicResource CardForeground}"
+                                        Text="{Binding GainRPercent, StringFormat=R {0:F0}%}" />
+                                    <Slider
+                                        Grid.Column="1"
+                                        Margin="8,0,0,0"
+                                        Maximum="200"
+                                        Minimum="0"
+                                        Value="{Binding GainRPercent, Mode=TwoWay}" />
+                                    <TextBlock
+                                        Grid.Row="1"
+                                        VerticalAlignment="Center"
+                                        FontSize="13"
+                                        Foreground="{DynamicResource CardForeground}"
+                                        Text="{Binding GainGPercent, StringFormat=G {0:F0}%}" />
+                                    <Slider
+                                        Grid.Row="1"
+                                        Grid.Column="1"
+                                        Margin="8,0,0,0"
+                                        Maximum="200"
+                                        Minimum="0"
+                                        Value="{Binding GainGPercent, Mode=TwoWay}" />
+                                    <TextBlock
+                                        Grid.Row="2"
+                                        VerticalAlignment="Center"
+                                        FontSize="13"
+                                        Foreground="{DynamicResource CardForeground}"
+                                        Text="{Binding GainBPercent, StringFormat=B {0:F0}%}" />
+                                    <Slider
+                                        Grid.Row="2"
+                                        Grid.Column="1"
+                                        Margin="8,0,0,0"
+                                        Maximum="200"
+                                        Minimum="0"
+                                        Value="{Binding GainBPercent, Mode=TwoWay}" />
+                                </Grid>
+                                <StackPanel Margin="0,4,0,0" Orientation="Horizontal">
+                                    <TextBlock
+                                        VerticalAlignment="Center"
+                                        FontSize="13"
+                                        Foreground="{DynamicResource CardForeground}"
+                                        Text="黑场阈值" />
+                                    <ui:NumberBox
+                                        Width="90"
+                                        Margin="8,0,0,0"
+                                        Maximum="255"
+                                        Minimum="0"
+                                        Value="{Binding BlackThreshold, Mode=TwoWay}" />
+                                    <TextBlock
+                                        Margin="10,0,0,0"
+                                        VerticalAlignment="Center"
+                                        FontSize="13"
+                                        Foreground="{DynamicResource CardForeground}"
+                                        Text="帧率" />
+                                    <ui:NumberBox
+                                        Width="70"
+                                        Margin="6,0,0,0"
+                                        Maximum="120"
+                                        Minimum="5"
+                                        Value="{Binding TargetFps, Mode=TwoWay}" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <!--  映射测试与实时预览  -->
+                        <Border
+                            Width="320"
+                            Height="230"
+                            Margin="10"
+                            Padding="14,10"
+                            Background="{DynamicResource CardBackground}"
+                            CornerRadius="16">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition />
+                                </Grid.RowDefinitions>
+                                <TextBlock
+                                    FontSize="15"
+                                    Foreground="{DynamicResource CardForeground}"
+                                    Text="映射测试与预览" />
+                                <Grid Grid.Row="1" Margin="0,8,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition />
+                                    </Grid.ColumnDefinitions>
+                                    <Button
+                                        HorizontalAlignment="Left"
+                                        Command="{Binding StartMappingTestCommand}"
+                                        Content="映射测试" />
+                                    <TextBlock
+                                        Grid.Column="1"
+                                        Margin="10,0,0,0"
+                                        HorizontalAlignment="Right"
+                                        VerticalAlignment="Center"
+                                        FontSize="13"
+                                        Foreground="{DynamicResource CardForeground}"
+                                        Text="{Binding FpsText}" />
+                                </Grid>
+                                <TextBlock
+                                    Grid.Row="2"
+                                    Margin="0,10,0,4"
+                                    FontSize="13"
+                                    Foreground="{DynamicResource CardForeground}"
+                                    Text="实时取色预览（处理后输出）" />
+                                <controls:ColorStripPreview
+                                    Grid.Row="3"
+                                    Height="64"
+                                    VerticalAlignment="Top"
+                                    Colors="{Binding PreviewColors}" />
+                            </Grid>
+                        </Border>
                     </StackPanel>
                 </ScrollViewer>
             </Grid>

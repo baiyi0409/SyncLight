@@ -1,493 +1,893 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Drawing;
+using System.IO;
 using System.IO.Ports;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
+using SyncLight.Enums;
 
 namespace SyncLight.Common
 {
+    /// <summary>
+    /// 设备连接状态
+    /// </summary>
+    public enum DeviceConnectionState
+    {
+        Disconnected,
+        Connecting,
+        Connected,
+        /// <summary>
+        /// 已连接过，但写入失败（通常是设备被拔出或被系统重置）
+        /// </summary>
+        Faulted
+    }
+
+    public sealed class DeviceStateChangedEventArgs : EventArgs
+    {
+        public DeviceStateChangedEventArgs(DeviceConnectionState state, string? message)
+        {
+            State = state;
+            Message = message;
+        }
+
+        public DeviceConnectionState State { get; }
+
+        /// <summary>
+        /// 附加说明，例如错误原因或重连成功提示
+        /// </summary>
+        public string? Message { get; }
+    }
+
+    /// <summary>
+    /// Adalight 串口设备（"Ada" 短帧头 + Adb 扩展命令）。
+    /// 支持连接前重新配置端口/波特率/灯珠数、线程安全写入、故障检测与自动重连。
+    /// </summary>
     public sealed class Adalight : IDisposable
     {
-        //亮度
-        private readonly int _brightness;
-        
-        //LED矩阵
-        private readonly Color[] _ledMatrix;
-        
-        //COM端口
-        private readonly SerialPort _comPort;
-        
-        //串口数据
-        private readonly byte[] _serialData;
-        
-        //解释数据
-        private string _line;
-        
+        private enum PendingOutput
+        {
+            None,
+            Frame,
+            Embedded
+        }
+
+        private readonly object _sync = new();
+
         /// <summary>
-        /// 是否连接
+        /// 串口写入锁：同一时刻只允许一个写入者
         /// </summary>
-        public bool Connected;
-        
-        //是否发送
-        private bool _sending;
-        
-        //线程同步机制
-        private AutoResetEvent _dataReceived;
-        
-        //是否释放
+        private readonly SemaphoreSlim _writeLock = new(1, 1);
+
+        private SerialPort? _comPort;
+        private Color[] _ledMatrix = Array.Empty<Color>();
+        private byte[] _serialData = Array.Empty<byte>();
+
+        private string _port = string.Empty;
+        private int _speed = AdalightDefaults.DefaultBaudRate;
+        private int _ledCount = AdalightDefaults.DefaultLedCount;
+        private int _brightness = byte.MaxValue;
+        private bool _autoReconnect = true;
+        private ColorOrderEnum _colorOrder = ColorOrderEnum.RGB;
+
+        private DeviceConnectionState _state = DeviceConnectionState.Disconnected;
+        private string _lastError = string.Empty;
+
+        // 重连后需要恢复的输出
+        private PendingOutput _pendingOutput = PendingOutput.None;
+        private int _pendingMode;
+
+        private CancellationTokenSource? _reconnectCts;
+        private bool _disconnectRequested;
         private bool _disposedValue;
 
         /// <summary>
-        /// COM端口
+        /// 连接状态变化（可能在后台线程触发，UI 层需自行切回 UI 线程）
         /// </summary>
-        public string Port { get; }
+        public event EventHandler<DeviceStateChangedEventArgs>? StateChanged;
 
-        /// <summary>
-        /// 灯珠数量
-        /// </summary>
-        public int LedCount { get; }
-
-        /// <summary>
-        /// 波特率
-        /// </summary>
-        public int Speed { get; }
-
-
-        public Adalight(string port, int ledCount, int speed = 115200, int brightness = 255)
+        public Adalight()
         {
+            RebuildLedBuffers();
+        }
 
-            _brightness = brightness;
-            LedCount = ledCount;
-            Port = port;
-            Speed = speed;
-            _ledMatrix = new Color[ledCount];
+        public Adalight(string port, int ledCount, int speed = AdalightDefaults.DefaultBaudRate, int brightness = byte.MaxValue)
+            : this()
+        {
+            Configure(port, speed, ledCount);
+            if (brightness >= 0 && brightness <= byte.MaxValue)
+                _brightness = brightness;
+        }
 
-            for (int index = 0; index < ledCount; ++index) 
+        #region 属性
+
+        public string Port
+        {
+            get { lock (_sync) return _port; }
+        }
+
+        public int Speed
+        {
+            get { lock (_sync) return _speed; }
+        }
+
+        public int LedCount
+        {
+            get { lock (_sync) return _ledCount; }
+        }
+
+        public bool AutoReconnect
+        {
+            get { lock (_sync) return _autoReconnect; }
+            set { lock (_sync) _autoReconnect = value; }
+        }
+
+        /// <summary>
+        /// 发送帧时的 RGB 通道顺序（不同固件/灯珠可能要求不同，WS2812 常见为 GRB）
+        /// </summary>
+        public ColorOrderEnum ColorOrder
+        {
+            get { lock (_sync) return _colorOrder; }
+            set { lock (_sync) _colorOrder = value; }
+        }
+
+        public bool Connected
+        {
+            get { lock (_sync) return _state == DeviceConnectionState.Connected; }
+        }
+
+        public DeviceConnectionState State
+        {
+            get { lock (_sync) return _state; }
+        }
+
+        public string LastError
+        {
+            get { lock (_sync) return _lastError; }
+        }
+
+        #endregion
+
+        #region 配置
+
+        /// <summary>
+        /// 在连接前配置端口、波特率与灯珠数。已连接时不能修改端口/波特率。
+        /// </summary>
+        public void Configure(string port, int baudRate, int ledCount)
+        {
+            if (_disposedValue)
+                throw new ObjectDisposedException(nameof(Adalight));
+
+            if (string.IsNullOrWhiteSpace(port))
+                throw new ArgumentException("串口不能为空", nameof(port));
+            if (baudRate < 300 || baudRate > 4_000_000)
+                throw new ArgumentOutOfRangeException(nameof(baudRate), "波特率超出范围");
+            if (ledCount < AdalightDefaults.MinLedCount || ledCount > AdalightDefaults.MaxLedCount)
+                throw new ArgumentOutOfRangeException(nameof(ledCount), "灯珠数量超出范围");
+
+            lock (_sync)
             {
-                _ledMatrix[index] = Color.FromArgb(0, 0, 0);
-            }
+                if (_state is DeviceConnectionState.Connected or DeviceConnectionState.Connecting)
+                    throw new InvalidOperationException("设备已连接，请先断开后再修改端口或波特率");
 
-            _serialData = new byte[6 + ledCount * 3 + 1];
+                _port = port.Trim();
+                _speed = baudRate;
 
-            //_dataReceived = new AutoResetEvent(false);
-
-
-            try
-            {
-                _comPort = new SerialPort
+                if (_ledCount != ledCount)
                 {
-                    PortName = port,
-                    BaudRate = speed,
-                    Parity = Parity.None,
-                    DataBits = 8,
-                    StopBits = StopBits.One
-                };
-
-                //_comPort.DataReceived += ParseMessage;
-            }
-            catch (Exception ex)
-            {
-                //Ignored
+                    _ledCount = ledCount;
+                    RebuildLedBuffers();
+                }
             }
         }
 
-        #region 打开链接、关闭链接
+        /// <summary>
+        /// 运行时修改灯珠数量（例如已连接时用户在界面调整）。重建帧缓冲并保留已有颜色。
+        /// </summary>
+        public bool TrySetLedCount(int ledCount)
+        {
+            if (ledCount < AdalightDefaults.MinLedCount || ledCount > AdalightDefaults.MaxLedCount)
+                return false;
 
+            if (!_writeLock.Wait(300))
+                return false;
+
+            try
+            {
+                lock (_sync)
+                {
+                    if (_disposedValue || _ledCount == ledCount)
+                        return true;
+
+                    _ledCount = ledCount;
+                    RebuildLedBuffers();
+                    return true;
+                }
+            }
+            finally
+            {
+                _writeLock.Release();
+            }
+        }
+
+        /// <summary>
+        /// 调用方需持有 _sync 锁或处于构造阶段
+        /// </summary>
+        private void RebuildLedBuffers()
+        {
+            var oldMatrix = _ledMatrix;
+            var newMatrix = new Color[_ledCount];
+            for (int i = 0; i < newMatrix.Length; i++)
+                newMatrix[i] = i < oldMatrix.Length ? oldMatrix[i] : Color.Black;
+
+            _ledMatrix = newMatrix;
+            _serialData = new byte[6 + _ledCount * 3];
+        }
+
+        #endregion
+
+        #region 打开 / 关闭连接
+
+        /// <summary>
+        /// 按当前配置同步连接。失败时返回 false，具体原因见 <see cref="LastError"/>。
+        /// </summary>
         public bool Connect()
         {
+            if (_disposedValue)
+                return false;
+
+            string portName;
+            int speed;
+            lock (_sync)
+            {
+                if (_state == DeviceConnectionState.Connected)
+                    return true;
+                if (_state == DeviceConnectionState.Connecting)
+                    return false;
+
+                _disconnectRequested = false;
+                if (string.IsNullOrWhiteSpace(_port))
+                {
+                    _lastError = "未选择串口";
+                    return RaiseFailureLocked(_lastError);
+                }
+
+                portName = _port;
+                speed = _speed;
+                _state = DeviceConnectionState.Connecting;
+            }
+
+            // 取消可能残留的重连任务
+            CancelReconnect();
+            RaiseStateChanged(DeviceConnectionState.Connecting, null);
+
+            SerialPort? port = null;
             try
             {
-                _comPort.Open();
-                Connected = _comPort.IsOpen;
+                port = CreateSerialPort(portName, speed);
+                port.Open();
+
+                string? error = null;
+                lock (_sync)
+                {
+                    if (_disposedValue || _disconnectRequested)
+                    {
+                        // 连接过程中用户取消了连接
+                        error = "连接已取消";
+                    }
+                    else
+                    {
+                        _comPort = port;
+                        _lastError = string.Empty;
+                        _state = DeviceConnectionState.Connected;
+                    }
+                }
+
+                if (error != null)
+                {
+                    SafeClose(port);
+                    lock (_sync)
+                    {
+                        _state = DeviceConnectionState.Disconnected;
+                        _lastError = error;
+                    }
+                    RaiseStateChanged(DeviceConnectionState.Disconnected, null);
+                    return false;
+                }
+
+                RaiseStateChanged(DeviceConnectionState.Connected, null);
+                RestoreDeviceState();
                 return true;
             }
             catch (Exception ex)
             {
-                Debug.WriteLine("Exception connecting to port: " + ex.Message);
+                if (port != null)
+                    SafeClose(port);
+                else
+                    port?.Dispose();
+
+                var message = DescribeException(ex, portName);
+                lock (_sync)
+                {
+                    _comPort = null;
+                    _lastError = message;
+                    _state = DeviceConnectionState.Disconnected;
+                }
+                RaiseStateChanged(DeviceConnectionState.Disconnected, null);
                 return false;
             }
         }
 
+        /// <summary>
+        /// 断开连接。reset 为 true 时先发送一帧全黑再关闭端口。
+        /// </summary>
         public bool Disconnect(bool reset = true)
         {
-            if (!Connected)
-                return false;
+            lock (_sync)
+                _disconnectRequested = true;
+
+            CancelReconnect();
+
+            bool wasConnected;
+            lock (_sync)
+                wasConnected = _state == DeviceConnectionState.Connected;
+
+            bool lockTaken = _writeLock.Wait(300);
             try
             {
-                if (reset)
+                SerialPort? port;
+                int ledCount;
+                lock (_sync)
                 {
-                    for (int index = 0; index < LedCount; ++index)
-                    {
-                        UpdatePixel(index, Color.Black, false);
-                    }
-                    Update();
+                    port = _comPort;
+                    ledCount = _ledCount;
                 }
 
-                _comPort.Close();
-                Connected = false;
-                return true;
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine("Exception closing port: " + ex.Message);
-                return false;
-            }
-        }
-
-        #endregion
-
-        //解析返回数据
-        private void ParseMessage(object sender, SerialDataReceivedEventArgs e)
-        {
-            _line = _comPort.ReadLine();
-            if (_line.Contains("Ada") || _line.Contains("Adb"))
-            {
-                _line = _line.Replace("Adb", "");
-                _line = _line.Replace("Ada", "");
-                _dataReceived.Set();
-            }
-            else
-                _line = "";
-        }
-
-        #region 更新颜色，把颜色集合赋值给ledMatix
-
-        public void UpdateColors(List<Color> colors, bool update = true)
-        {
-            for (int index = 0; index < LedCount; ++index)
-            {
-                Color color = Color.FromArgb(0, 0, 0);
-                if (index < colors.Count) 
-                {
-                    color = colors[index];
-                }
-                _ledMatrix[index] = color;
-            }
-
-            if (!update)
-                return;
-            Update();
-        }
-
-        public async Task UpdateColorsAsync(List<Color> colors, bool update = true)
-        {
-            for (int index = 0; index < LedCount; ++index)
-            {
-                Color color = Color.FromArgb(0, 0, 0);
-                if (index < colors.Count) 
-                {
-                    color = colors[index];
-                }
-                _ledMatrix[index] = color;
-            }
-
-            if (!update)
-                return;
-            await UpdateAsync();
-        }
-
-        #endregion
-
-        #region 更新灯光亮度
-
-        /// <summary>
-        /// 更新灯光亮度
-        /// </summary>
-        /// <param name="brightness"></param>
-        public void UpdateBrightness(int brightness)
-        {
-            while (_sending)
-                Task.Delay(1);
-            if (brightness < 0 || brightness > byte.MaxValue)
-                return;
-            _sending = true;
-            byte[] buffer = {
-                Convert.ToByte("Adb"[0]),
-                Convert.ToByte("Adb"[1]),
-                Convert.ToByte("Adb"[2]),
-                Convert.ToByte("BR"[0]),
-                Convert.ToByte("BR"[1]),
-                (byte) brightness
-            };
-            _comPort.Write(buffer, 0, buffer.Length);
-            _sending = false;
-        }
-
-        #endregion
-
-        #region 更新单个灯光
-
-        /// <summary>
-        /// 更新单个灯光
-        /// </summary>
-        /// <param name="index"></param>
-        /// <param name="color"></param>
-        /// <param name="update"></param>
-        public void UpdatePixel(int index, Color color, bool update = true)
-        {
-            if (index < LedCount)
-            {
-                _ledMatrix[index] = color;
-            }
-
-            if (!update)
-                return;
-            Update();
-        }
-
-        #endregion
-
-        #region 重点！ 写入数据，控制设备 
-
-        public void Update()
-        {
-            if (!Connected)
-                return;
-            try
-            {
-                if (_sending)
-                    return;
-                _sending = true;
-                WriteHeader();
-                WriteMatrixToSerialData();
-                _comPort.Write(_serialData, 0, _serialData.Length);
-                _sending = false;
-            }
-            catch (Exception)
-            {
-                // Ignored
-            }
-        }
-
-        public async Task UpdateAsync()
-        {
-            if (!Connected)
-                return;
-            try
-            {
-                if (_sending)
-                    return;
-                _sending = true;
-                WriteHeader();
-                WriteMatrixToSerialData();
-                await _comPort.BaseStream.WriteAsync(_serialData, 0, _serialData.Length);
-                await _comPort.BaseStream.FlushAsync();
-                _sending = false;
-            }
-            catch (Exception)
-            {
-                // Ignored
-            }
-        }
-
-        #endregion
-
-        //public int[] GetState()
-        //{
-        //    while (_sending)
-        //        Task.Delay(1);
-        //    int num1 = 0;
-        //    int num2 = 0;
-        //    try
-        //    {
-        //        _sending = true;
-        //        byte[] buffer = {
-        //            Convert.ToByte("Adb"[0]),
-        //            Convert.ToByte("Adb"[1]),
-        //            Convert.ToByte("Adb"[2]),
-        //            Convert.ToByte("ST"[0]),
-        //            Convert.ToByte("ST"[1]),
-        //            0
-        //        };
-        //        _comPort.Write(buffer, 0, buffer.Length);
-        //        _sending = false;
-
-        //        _dataReceived.WaitOne(1000);
-        //        if (!string.IsNullOrEmpty(_line))
-        //        {
-        //            if (_line.Contains("N="))
-        //            {
-        //                foreach (string str in _line.Split(";"))
-        //                {
-        //                    string[] strArray = str.Split("=");
-        //                    if (strArray[0] == "N")
-        //                        num1 = int.Parse(strArray[1]);
-        //                    if (strArray[0] == "B")
-        //                        num2 = int.Parse(strArray[1]);
-        //                }
-        //            }
-        //        }
-
-        //    }
-        //    catch (Exception ex)
-        //    {
-        //        Debug.WriteLine("Exception: " + ex.Message + " at " + ex.StackTrace);
-        //    }
-
-        //    return new[] { num1, num2 };
-        //}
-
-        #region 写入数据格式
-
-        private void WriteHeader()
-        {
-            _serialData[0] = Convert.ToByte("Ada"[0]);
-            _serialData[1] = Convert.ToByte("Ada"[1]);
-            _serialData[2] = Convert.ToByte("Ada"[2]);
-            _serialData[3] = Convert.ToByte(LedCount - 1 >> 8);
-            _serialData[4] = Convert.ToByte(LedCount - 1 & byte.MaxValue);
-            _serialData[5] = Convert.ToByte(_serialData[3] ^ _serialData[4] ^ 85);
-        }
-
-        private void WriteMatrixToSerialData()
-        {
-            int index1 = 6;
-            for (int index2 = 0; index2 <= _ledMatrix.Length - 1; ++index2)
-            {
-                _serialData[index1] = _ledMatrix[index2].R;
-                int index3 = index1 + 1;
-                _serialData[index3] = _ledMatrix[index2].G;
-                int index4 = index3 + 1;
-                _serialData[index4] = _ledMatrix[index2].B;
-                index1 = index4 + 1;
-            }
-        }
-
-        #endregion
-
-        /// <summary>
-        /// 获取设备，但设备不一定带有Ada前缀
-        /// </summary>
-        /// <returns></returns>
-        public static Dictionary<string, KeyValuePair<int, int>> FindDevices()
-        {
-            Dictionary<string, KeyValuePair<int, int>> dictionary = new Dictionary<string, KeyValuePair<int, int>>();
-            foreach (string portName in SerialPort.GetPortNames())
-            {
-                try
-                {
-                    SerialPort serialPort = new SerialPort()
-                    {
-                        PortName = portName,
-                        BaudRate = 115200,
-                        Parity = Parity.None,
-                        DataBits = 8,
-                        StopBits = StopBits.One,
-                        ReadTimeout = 1500
-                    };
-                    serialPort.Open();
-                    if (serialPort.ReadLine().Substring(0, 3) == "Ada")
-                        dictionary[portName] = new KeyValuePair<int, int>(0, 0);
-                    serialPort.Close();
-                }
-                catch (Exception)
-                {
-                    //Ignored
-                }
-            }
-
-            return dictionary;
-        }
-
-        #region 释放资源
-
-        private void Dispose(bool disposing)
-        {
-            if (!_disposedValue)
-            {
-                if (disposing)
+                if (reset && wasConnected && port != null)
                 {
                     try
                     {
-                        if (Connected)
-                            _comPort?.Close();
+                        var black = BuildFrame(new Color[ledCount]);
+                        port.Write(black, 0, black.Length);
                     }
-                    catch (Exception)
+                    catch (Exception ex)
                     {
-                        // ignored
+                        Debug.WriteLine("Failed to send reset frame: " + ex.Message);
                     }
+                }
 
-                    _comPort?.Dispose();
+                lock (_sync)
+                {
+                    ClosePortLocked();
+                    _pendingOutput = PendingOutput.None;
+                    _state = DeviceConnectionState.Disconnected;
+                    _lastError = string.Empty;
                 }
             }
+            finally
+            {
+                if (lockTaken)
+                    _writeLock.Release();
+            }
 
-            _disposedValue = true;
+            RaiseStateChanged(DeviceConnectionState.Disconnected, null);
+            return wasConnected;
         }
 
-        public void Dispose()
+        private static SerialPort CreateSerialPort(string portName, int speed) => new()
         {
-            Dispose(true);
-            GC.SuppressFinalize(this);
+            PortName = portName,
+            BaudRate = speed,
+            Parity = Parity.None,
+            DataBits = 8,
+            StopBits = StopBits.One,
+            Handshake = Handshake.None,
+            WriteTimeout = 1000,
+            ReadTimeout = 500
+        };
+
+        private static void SafeClose(SerialPort port)
+        {
+            try { port.Close(); } catch { /* ignored */ }
+            try { port.Dispose(); } catch { /* ignored */ }
+        }
+
+        /// <summary>
+        /// 调用方需持有 _sync 锁
+        /// </summary>
+        private void ClosePortLocked()
+        {
+            var port = _comPort;
+            _comPort = null;
+            if (port != null)
+                SafeClose(port);
         }
 
         #endregion
+
+        #region 故障检测与自动重连
+
+        /// <summary>
+        /// 写串口失败时调用：把端口标记为 Faulted，并按需启动自动重连。
+        /// </summary>
+        private void HandleWriteFailure(SerialPort port, Exception ex)
+        {
+            bool shouldReconnect;
+            string message;
+            lock (_sync)
+            {
+                // 已经被其它线程处理过，或者用户主动断开
+                if (!ReferenceEquals(_comPort, port) || _state != DeviceConnectionState.Connected)
+                    return;
+
+                message = DescribeException(ex, _port);
+                _lastError = message;
+                ClosePortLocked();
+                _state = DeviceConnectionState.Faulted;
+                shouldReconnect = _autoReconnect && !_disconnectRequested && !_disposedValue;
+            }
+
+            Debug.WriteLine("Serial write failed: " + ex);
+            RaiseStateChanged(DeviceConnectionState.Faulted, message);
+
+            if (shouldReconnect)
+                StartReconnect();
+        }
+
+        private void StartReconnect()
+        {
+            CancelReconnect();
+
+            var cts = new CancellationTokenSource();
+            _reconnectCts = cts;
+
+            _ = Task.Run(async () =>
+            {
+                int attempt = 0;
+                while (!cts.IsCancellationRequested && !_disposedValue)
+                {
+                    attempt++;
+                    try
+                    {
+                        await Task.Delay(Math.Min(1000 * attempt, 5000), cts.Token).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        break;
+                    }
+
+                    if (cts.IsCancellationRequested)
+                        break;
+
+                    if (TryReconnect())
+                        break;
+                }
+            });
+        }
+
+        private bool TryReconnect()
+        {
+            string portName;
+            int speed;
+            lock (_sync)
+            {
+                if (_disposedValue || _disconnectRequested || _state != DeviceConnectionState.Faulted)
+                    return true; // 不再需要重连
+                portName = _port;
+                speed = _speed;
+            }
+
+            SerialPort? port = null;
+            try
+            {
+                port = CreateSerialPort(portName, speed);
+                port.Open();
+
+                bool cancelled;
+                lock (_sync)
+                {
+                    cancelled = _disposedValue || _disconnectRequested || _state != DeviceConnectionState.Faulted;
+                    if (!cancelled)
+                    {
+                        _comPort = port;
+                        _lastError = string.Empty;
+                        _state = DeviceConnectionState.Connected;
+                    }
+                }
+
+                if (cancelled)
+                {
+                    SafeClose(port);
+                    return true;
+                }
+
+                RaiseStateChanged(DeviceConnectionState.Connected, "设备已重新连接");
+                RestoreDeviceState();
+                return true;
+            }
+            catch (Exception ex)
+            {
+                if (port != null)
+                    SafeClose(port);
+
+                lock (_sync)
+                    _lastError = DescribeException(ex, portName);
+                return false;
+            }
+        }
+
+        private void CancelReconnect()
+        {
+            var cts = _reconnectCts;
+            _reconnectCts = null;
+            if (cts == null)
+                return;
+            try { cts.Cancel(); } catch { /* ignored */ }
+            cts.Dispose();
+        }
+
+        /// <summary>
+        /// 连接/重连成功后恢复上一次的输出状态
+        /// </summary>
+        private void RestoreDeviceState()
+        {
+            int brightness;
+            PendingOutput pending;
+            int mode;
+            lock (_sync)
+            {
+                brightness = _brightness;
+                pending = _pendingOutput;
+                mode = _pendingMode;
+            }
+
+            if (brightness != byte.MaxValue)
+                SendCommand(BuildBrightnessCommand(brightness));
+
+            switch (pending)
+            {
+                case PendingOutput.Frame:
+                    Update();
+                    break;
+                case PendingOutput.Embedded:
+                    SendEmbeddedCommand(mode);
+                    break;
+            }
+        }
+
+        private bool RaiseFailureLocked(string message)
+        {
+            _state = DeviceConnectionState.Disconnected;
+            _lastError = message;
+            return false;
+        }
+
+        private void RaiseStateChanged(DeviceConnectionState state, string? message)
+        {
+            try
+            {
+                StateChanged?.Invoke(this, new DeviceStateChangedEventArgs(state, message));
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine("StateChanged handler error: " + ex);
+            }
+        }
+
+        private static string DescribeException(Exception ex, string portName)
+        {
+            return ex switch
+            {
+                UnauthorizedAccessException =>
+                    $"串口 {portName} 被其它程序占用或无权限访问",
+                FileNotFoundException =>
+                    $"找不到串口 {portName}，请检查设备是否已插入",
+                IOException io when io.Message.Contains("does not exist", StringComparison.OrdinalIgnoreCase)
+                    || io.Message.Contains("不存在", StringComparison.OrdinalIgnoreCase) =>
+                    $"找不到串口 {portName}，请检查设备是否已插入",
+                TimeoutException =>
+                    $"串口 {portName} 响应超时",
+                InvalidOperationException when ex.Message.Contains("open", StringComparison.OrdinalIgnoreCase)
+                    || ex.Message.Contains("打开", StringComparison.OrdinalIgnoreCase) =>
+                    $"串口 {portName} 已打开",
+                OperationCanceledException =>
+                    "连接已取消",
+                _ => $"串口 {portName} 错误：{ex.Message}"
+            };
+        }
+
+        #endregion
+
+        #region 更新颜色
+
+        /// <summary>
+        /// 写入整帧颜色并发送。矩阵更新与是否发送是独立的：连接断开时仍会更新矩阵，重连后自动补发。
+        /// </summary>
+        public void UpdateColors(IReadOnlyList<Color> colors, bool update = true)
+        {
+            lock (_sync)
+            {
+                for (int index = 0; index < _ledCount; index++)
+                {
+                    _ledMatrix[index] = index < colors.Count ? colors[index] : Color.Black;
+                }
+            }
+
+            if (update)
+                Update();
+        }
+
+        public Task UpdateColorsAsync(IReadOnlyList<Color> colors, bool update = true)
+        {
+            UpdateColors(colors, update);
+            return Task.CompletedTask;
+        }
+
+        public void UpdatePixel(int index, Color color, bool update = true)
+        {
+            lock (_sync)
+            {
+                if (index >= 0 && index < _ledCount)
+                    _ledMatrix[index] = color;
+            }
+
+            if (update)
+                Update();
+        }
+
+        /// <summary>
+        /// 发送当前矩阵。若上一次写入尚未完成则直接丢弃本帧（追光场景下丢帧比排队更好）。
+        /// </summary>
+        public void Update()
+        {
+            SerialPort? port;
+            lock (_sync)
+            {
+                if (_state != DeviceConnectionState.Connected || _comPort == null)
+                    return;
+                port = _comPort;
+            }
+
+            if (!_writeLock.Wait(0))
+                return;
+
+            try
+            {
+                byte[] frame;
+                lock (_sync)
+                {
+                    if (_state != DeviceConnectionState.Connected || !ReferenceEquals(_comPort, port))
+                        return;
+
+                    WriteHeader();
+                    WriteMatrixToSerialData();
+                    frame = _serialData;
+                    _pendingOutput = PendingOutput.Frame;
+                }
+
+                port.Write(frame, 0, frame.Length);
+            }
+            catch (Exception ex)
+            {
+                HandleWriteFailure(port, ex);
+            }
+            finally
+            {
+                _writeLock.Release();
+            }
+        }
+
+        /// <summary>
+        /// 构造一帧完整的 Adalight 数据（用于发送或复位清屏）
+        /// </summary>
+        private byte[] BuildFrame(Color[] colors)
+        {
+            int count = colors.Length;
+            ColorOrderEnum order;
+            lock (_sync)
+                order = _colorOrder;
+
+            var frame = new byte[6 + count * 3];
+            frame[0] = (byte)'A';
+            frame[1] = (byte)'d';
+            frame[2] = (byte)'a';
+            int countMinusOne = count - 1;
+            frame[3] = (byte)(countMinusOne >> 8);
+            frame[4] = (byte)(countMinusOne & 0xFF);
+            frame[5] = (byte)(frame[3] ^ frame[4] ^ 0x55);
+
+            int offset = 6;
+            for (int i = 0; i < count; i++)
+            {
+                WriteColorBytes(frame, ref offset, colors[i], order);
+            }
+            return frame;
+        }
+
+        private static void WriteColorBytes(byte[] buffer, ref int offset, Color color, ColorOrderEnum order)
+        {
+            switch (order)
+            {
+                case ColorOrderEnum.GRB:
+                    buffer[offset++] = color.G;
+                    buffer[offset++] = color.R;
+                    buffer[offset++] = color.B;
+                    break;
+                case ColorOrderEnum.BRG:
+                    buffer[offset++] = color.B;
+                    buffer[offset++] = color.R;
+                    buffer[offset++] = color.G;
+                    break;
+                case ColorOrderEnum.RBG:
+                    buffer[offset++] = color.R;
+                    buffer[offset++] = color.B;
+                    buffer[offset++] = color.G;
+                    break;
+                case ColorOrderEnum.BGR:
+                    buffer[offset++] = color.B;
+                    buffer[offset++] = color.G;
+                    buffer[offset++] = color.R;
+                    break;
+                case ColorOrderEnum.GBR:
+                    buffer[offset++] = color.G;
+                    buffer[offset++] = color.B;
+                    buffer[offset++] = color.R;
+                    break;
+                default: // RGB
+                    buffer[offset++] = color.R;
+                    buffer[offset++] = color.G;
+                    buffer[offset++] = color.B;
+                    break;
+            }
+        }
+
+        #endregion
+
+        #region Adb 扩展命令
+
+        /// <summary>
+        /// 更新硬件亮度（0-255）
+        /// </summary>
+        public bool UpdateBrightness(int brightness)
+        {
+            if (brightness < 0 || brightness > byte.MaxValue)
+                return false;
+
+            lock (_sync)
+                _brightness = brightness;
+
+            return SendCommand(BuildBrightnessCommand(brightness));
+        }
+
+        private static byte[] BuildBrightnessCommand(int brightness) => new byte[]
+        {
+            (byte)'A', (byte)'d', (byte)'b', (byte)'B', (byte)'R', (byte)brightness
+        };
 
         /// <summary>
         /// 设置设备内置灯效模式
         /// </summary>
-        /// <param name="mode">模式编号（由设备固件定义，例如：0=关闭, 1=呼吸, 2=流水, 3=音乐等）</param>
-        public void GetEmbeddedMode(int mode)
+        /// <param name="mode">模式编号（由设备固件定义）</param>
+        public bool GetEmbeddedMode(int mode)
         {
-            if (!Connected) return;
-            while (_sending)
-                Task.Delay(1).Wait();
+            if (mode < 0 || mode > 60)
+                return false;
 
-            _sending = true;
+            bool ok = SendEmbeddedCommand(mode);
+            if (ok)
+            {
+                lock (_sync)
+                {
+                    _pendingOutput = PendingOutput.Embedded;
+                    _pendingMode = mode;
+                }
+            }
+            return ok;
+        }
+
+        private bool SendEmbeddedCommand(int mode)
+        {
+            var command = new byte[] { (byte)'A', (byte)'d', (byte)('a' + mode) };
+            return SendCommand(command);
+        }
+
+        /// <summary>
+        /// 发送一条短命令，与帧发送共用写入锁。
+        /// </summary>
+        private bool SendCommand(byte[] command)
+        {
+            SerialPort? port;
+            lock (_sync)
+            {
+                if (_state != DeviceConnectionState.Connected || _comPort == null)
+                    return false;
+                port = _comPort;
+            }
+
+            if (!_writeLock.Wait(500))
+                return false;
+
             try
             {
-                byte[] command = {
-                    (byte)'A',
-                    (byte)'d',
-                    (byte)(Encoding.Unicode.GetBytes("a").First() + mode), //在这里选着光效
-                };
+                lock (_sync)
+                {
+                    if (_state != DeviceConnectionState.Connected || !ReferenceEquals(_comPort, port))
+                        return false;
+                }
 
-                _comPort.Write(command, 0, 3);
-
-                //int led_status = (byte)_comPort.ReadByte();
-
-                //byte[] Data = new byte[6];
-                //uint funSelectBit = 0u;
-
-                //char indexOffset = '\0';
-                //uint oneBase = 1u;
-
-                //List<bool> funSelect = new List<bool>() 
-                //{
-
-                //};
-
-                //foreach (bool item in funSelect)
-                //{
-                //    funSelectBit = ((!item) ? (funSelectBit & ~(oneBase << (int)indexOffset)) : (funSelectBit | (oneBase << (int)indexOffset)));
-                //    indexOffset = (char)(indexOffset + 1);
-                //}
-
-                //byte[] byteArray = BitConverter.GetBytes(funSelectBit);
-                //if (byteArray.Length == 4)
-                //{
-                //    Data[0] = Encoding.Unicode.GetBytes("A").First();
-                //    Data[1] = Encoding.Unicode.GetBytes("e").First();
-                //    Data[2] = byteArray[0];
-                //    Data[3] = byteArray[1];
-                //    Data[4] = byteArray[2];
-                //    Data[5] = byteArray[3];
-                //    _comPort.DiscardInBuffer();
-                //    _comPort.Write(Data, 0, 6);
-                //    _comPort.BaseStream.Flush();
-                //    Task.Delay(1);
-                //    if (_comPort.BytesToRead > 0)
-                //    {
-                //        led_status = (byte)_comPort.ReadByte();
-                //    }
-                //}
+                port.Write(command, 0, command.Length);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                HandleWriteFailure(port, ex);
+                return false;
             }
             finally
             {
-                _sending = false;
+                _writeLock.Release();
             }
         }
+
+        #endregion
+
+        #region 帧格式
+
+        /// <summary>
+        /// 调用方需持有 _sync 锁
+        /// </summary>
+        private void WriteHeader()
+        {
+            _serialData[0] = (byte)'A';
+            _serialData[1] = (byte)'d';
+            _serialData[2] = (byte)'a';
+
+            int countMinusOne = _ledCount - 1;
+            _serialData[3] = (byte)(countMinusOne >> 8);
+            _serialData[4] = (byte)(countMinusOne & 0xFF);
+            _serialData[5] = (byte)(_serialData[3] ^ _serialData[4] ^ 0x55);
+        }
+
+        /// <summary>
+        /// 调用方需持有 _sync 锁
+        /// </summary>
+        private void WriteMatrixToSerialData()
+        {
+            int offset = 6;
+            for (int i = 0; i < _ledMatrix.Length; i++)
+            {
+                WriteColorBytes(_serialData, ref offset, _ledMatrix[i], _colorOrder);
+            }
+        }
+
+        #endregion
+
+        #region 释放资源
+
+        public void Dispose()
+        {
+            if (_disposedValue)
+                return;
+
+            _disposedValue = true;
+            lock (_sync)
+                _disconnectRequested = true;
+
+            CancelReconnect();
+
+            bool lockTaken = _writeLock.Wait(300);
+            try
+            {
+                lock (_sync)
+                {
+                    ClosePortLocked();
+                    _state = DeviceConnectionState.Disconnected;
+                }
+            }
+            finally
+            {
+                if (lockTaken)
+                    _writeLock.Release();
+            }
+        }
+
+        #endregion
     }
 }
