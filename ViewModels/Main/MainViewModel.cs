@@ -50,8 +50,10 @@ namespace SyncLight.ViewModels
         {
             MenuBars = new ObservableCollection<MenuBar>()
             {
-                new MenuBar() { Id=1, Icon="AppsListDetail24", DisplayName="首页",ViewName=typeof(HomePage), Tip="" },
-                new MenuBar() { Id=1, Icon="Settings28", DisplayName="设置",ViewName=typeof(SettingsPage), Tip="" }
+                new MenuBar() { Id=1, Icon="TvUsb48", DisplayName="设备", ViewName=typeof(DevicePage), Tip="" },
+                new MenuBar() { Id=2, Icon="LightbulbCircle24", DisplayName="灯效", ViewName=typeof(EffectsPage), Tip="" },
+                new MenuBar() { Id=3, Icon="BranchCompare24", DisplayName="辅助", ViewName=typeof(ToolsPage), Tip="" },
+                new MenuBar() { Id=4, Icon="Settings28", DisplayName="设置", ViewName=typeof(SettingsPage), Tip="" }
             };
             SelectedItem = MenuBars.First();
         }

@@ -8,35 +8,184 @@
     xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
     xmlns:viewmodels="clr-namespace:SyncLight.ViewModels.Settings"
     d:DataContext="{d:DesignInstance Type=viewmodels:SettingsViewModel}"
-    d:DesignHeight="450"
-    d:DesignWidth="800"
+    d:DesignHeight="800"
+    d:DesignWidth="1080"
     mc:Ignorable="d">
-    <StackPanel Margin="20" Orientation="Vertical">
-        <ui:CardControl Margin="0,0,0,12" Icon="{ui:SymbolIcon Color24}">
-            <ui:CardControl.Header>
+    <ScrollViewer Margin="10,0" VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="20,10,20,20">
+            <TextBlock
+                Margin="10,8"
+                FontSize="18"
+                Foreground="{DynamicResource CardForeground}"
+                Text="设置" />
+
+            <!--  亮暗选择  -->
+            <Border
+                Margin="0,0,0,12"
+                Padding="18,14"
+                Background="{DynamicResource CardBackground}"
+                BorderBrush="{DynamicResource CardBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="{DynamicResource CardCornerRadius}">
                 <Grid>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
-                    <ui:TextBlock
-                        Grid.Row="0"
-                        FontTypography="Body"
-                        Text="App theme" />
-                    <ui:TextBlock
-                        Grid.Row="1"
-                        Foreground="{ui:ThemeResource TextFillColorSecondaryBrush}"
-                        Text="Select which app theme to display" />
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <ui:SymbolIcon
+                        VerticalAlignment="Center"
+                        FontSize="24"
+                        Foreground="{DynamicResource CardForeground}"
+                        Symbol="Color24" />
+                    <StackPanel Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Center">
+                        <TextBlock
+                            FontSize="15"
+                            Foreground="{DynamicResource CardForeground}"
+                            Text="亮暗选择" />
+                        <TextBlock
+                            Margin="0,2,0,0"
+                            FontSize="12"
+                            Foreground="{DynamicResource SecondaryTextBrush}"
+                            Text="选择应用界面的浅色或深色主题" />
+                    </StackPanel>
+                    <ComboBox
+                        Grid.Column="2"
+                        MinWidth="200"
+                        VerticalAlignment="Center"
+                        ItemsSource="{Binding ThemeOptions}"
+                        SelectedIndex="{Binding ThemeIndex, Mode=TwoWay}" />
                 </Grid>
-            </ui:CardControl.Header>
-            <ComboBox
-                Grid.Column="1"
-                MinWidth="200"
-                SelectedIndex="{Binding CurrentApplicationTheme, Converter={StaticResource ThemeToIndexConverter}, Mode=TwoWay}">
-                <ComboBoxItem Content="Light" />
-                <ComboBoxItem Content="Dark" />
-                <!--<ComboBoxItem Content="High Contrast" />-->
-            </ComboBox>
-        </ui:CardControl>
-    </StackPanel>
+            </Border>
+
+            <!--  材质选择  -->
+            <Border
+                Margin="0,0,0,12"
+                Padding="18,14"
+                Background="{DynamicResource CardBackground}"
+                BorderBrush="{DynamicResource CardBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="{DynamicResource CardCornerRadius}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <ui:SymbolIcon
+                        VerticalAlignment="Center"
+                        FontSize="24"
+                        Foreground="{DynamicResource CardForeground}"
+                        Symbol="Blur24" />
+                    <StackPanel Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Center">
+                        <TextBlock
+                            FontSize="15"
+                            Foreground="{DynamicResource CardForeground}"
+                            Text="材质选择" />
+                        <TextBlock
+                            Margin="0,2,0,0"
+                            FontSize="12"
+                            Foreground="{DynamicResource SecondaryTextBrush}"
+                            Text="窗口背景材质：云母、亚克力等（实际效果取决于系统版本）" />
+                    </StackPanel>
+                    <ComboBox
+                        Grid.Column="2"
+                        MinWidth="200"
+                        VerticalAlignment="Center"
+                        ItemsSource="{Binding BackdropOptions}"
+                        SelectedIndex="{Binding BackdropIndex, Mode=TwoWay}" />
+                </Grid>
+            </Border>
+
+            <!--  卡片圆角  -->
+            <Border
+                Margin="0,0,0,12"
+                Padding="18,14"
+                Background="{DynamicResource CardBackground}"
+                BorderBrush="{DynamicResource CardBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="{DynamicResource CardCornerRadius}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition />
+                        <ColumnDefinition Width="240" />
+                    </Grid.ColumnDefinitions>
+                    <ui:SymbolIcon
+                        VerticalAlignment="Center"
+                        FontSize="24"
+                        Foreground="{DynamicResource CardForeground}"
+                        Symbol="BorderNone24" />
+                    <StackPanel Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Center">
+                        <TextBlock
+                            FontSize="15"
+                            Foreground="{DynamicResource CardForeground}"
+                            Text="卡片圆角" />
+                        <TextBlock
+                            Margin="0,2,0,0"
+                            FontSize="12"
+                            Foreground="{DynamicResource SecondaryTextBrush}"
+                            Text="调整卡片与面板的圆角大小，0 为直角" />
+                    </StackPanel>
+                    <StackPanel
+                        Grid.Column="2"
+                        VerticalAlignment="Center"
+                        Orientation="Horizontal">
+                        <Slider
+                            Width="170"
+                            VerticalAlignment="Center"
+                            IsSnapToTickEnabled="True"
+                            Maximum="32"
+                            Minimum="0"
+                            TickFrequency="1"
+                            Value="{Binding CardCornerRadius, Mode=TwoWay}" />
+                        <TextBlock
+                            Width="54"
+                            Margin="10,0,0,0"
+                            VerticalAlignment="Center"
+                            FontSize="14"
+                            Foreground="{DynamicResource CardForeground}"
+                            Text="{Binding CardCornerRadius, StringFormat={}{0:F0}px}" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!--  开机自启  -->
+            <Border
+                Margin="0,0,0,12"
+                Padding="18,14"
+                Background="{DynamicResource CardBackground}"
+                BorderBrush="{DynamicResource CardBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="{DynamicResource CardCornerRadius}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <ui:SymbolIcon
+                        VerticalAlignment="Center"
+                        FontSize="24"
+                        Foreground="{DynamicResource CardForeground}"
+                        Symbol="ArrowSync24" />
+                    <StackPanel Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Center">
+                        <TextBlock
+                            FontSize="15"
+                            Foreground="{DynamicResource CardForeground}"
+                            Text="开机自启" />
+                        <TextBlock
+                            Margin="0,2,0,0"
+                            FontSize="12"
+                            Foreground="{DynamicResource SecondaryTextBrush}"
+                            Text="登录 Windows 后自动启动 SyncLight" />
+                    </StackPanel>
+                    <ui:ToggleSwitch
+                        Grid.Column="2"
+                        VerticalAlignment="Center"
+                        IsChecked="{Binding StartWithWindows, Mode=TwoWay}" />
+                </Grid>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
 </UserControl>

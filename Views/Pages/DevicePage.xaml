@@ -1,0 +1,472 @@
+<UserControl
+    x:Class="SyncLight.Views.Pages.DevicePage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="clr-namespace:SyncLight.Controls"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:enums="clr-namespace:SyncLight.Enums"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+    xmlns:viewmodels="clr-namespace:SyncLight.ViewModels.Device"
+    d:DataContext="{d:DesignInstance Type=viewmodels:DeviceViewModel}"
+    d:DesignHeight="800"
+    d:DesignWidth="1080"
+    mc:Ignorable="d">
+    <ScrollViewer Margin="10,0" VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="10,0,10,20">
+            <TextBlock
+                Margin="10,8"
+                FontSize="18"
+                Foreground="{DynamicResource CardForeground}"
+                Text="设备连接" />
+
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition />
+                    <ColumnDefinition />
+                </Grid.ColumnDefinitions>
+
+                <!--  设备状态  -->
+                <Border
+                    Grid.Column="0"
+                    Margin="10"
+                    Padding="20,15"
+                    Background="{DynamicResource CardBackground}"
+                    BorderBrush="{DynamicResource CardBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="{DynamicResource CardCornerRadius}">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <TextBlock
+                            FontSize="18"
+                            Foreground="{DynamicResource CardForeground}"
+                            Text="设备状态" />
+                        <StackPanel Grid.Row="1">
+                            <StackPanel Margin="0,16,0,0" Orientation="Horizontal">
+                                <Border
+                                    Width="10"
+                                    Height="10"
+                                    CornerRadius="5">
+                                    <Border.Style>
+                                        <Style TargetType="Border">
+                                            <Setter Property="Background" Value="Red" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Dev_IsOpen}" Value="True">
+                                                    <Setter Property="Background" Value="Green" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
+                                </Border>
+                                <TextBlock
+                                    Margin="10,0,0,0"
+                                    FontSize="16"
+                                    Foreground="{DynamicResource CardForeground}"
+                                    Text="{Binding Dev_StatusText}" />
+                            </StackPanel>
+                            <StackPanel Margin="0,10,0,0" Orientation="Horizontal">
+                                <Border
+                                    Width="10"
+                                    Height="10"
+                                    CornerRadius="5">
+                                    <Border.Style>
+                                        <Style TargetType="Border">
+                                            <Setter Property="Background" Value="Red" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Dev_IsOpen}" Value="True">
+                                                    <Setter Property="Background" Value="Green" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
+                                </Border>
+                                <TextBlock
+                                    Margin="10,0,0,0"
+                                    FontSize="16"
+                                    Foreground="{DynamicResource CardForeground}">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Setter Property="Text" Value="电源 未连接" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding Dev_IsOpen}" Value="True">
+                                                    <Setter Property="Text" Value="电源 已连接" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                            </StackPanel>
+                        </StackPanel>
+                        <ui:ToggleSwitch
+                            Grid.Row="2"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Bottom"
+                            Command="{Binding SwitchAdaLightCommand}"
+                            IsChecked="{Binding Dev_IsOpen}" />
+                        <ui:SymbolIcon
+                            Grid.RowSpan="3"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Top"
+                            FontSize="64"
+                            Foreground="{DynamicResource CardForeground}"
+                            IsHitTestVisible="False"
+                            Opacity="0.4"
+                            Symbol="TvUsb48" />
+                    </Grid>
+                </Border>
+
+                <!--  通信设置  -->
+                <Border
+                    Grid.Column="1"
+                    Margin="10"
+                    Padding="20,15"
+                    Background="{DynamicResource CardBackground}"
+                    BorderBrush="{DynamicResource CardBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="{DynamicResource CardCornerRadius}">
+                    <StackPanel>
+                        <TextBlock
+                            FontSize="18"
+                            Foreground="{DynamicResource CardForeground}"
+                            Text="通信设置" />
+                        <StackPanel Margin="0,16,0,0" Orientation="Horizontal">
+                            <TextBlock
+                                VerticalAlignment="Center"
+                                FontSize="16"
+                                Foreground="{DynamicResource CardForeground}"
+                                Text="COM端口" />
+                            <ComboBox
+                                Margin="10,0,0,0"
+                                MinWidth="150"
+                                IsEnabled="{Binding IsDeviceConfigEditable}"
+                                ItemsSource="{Binding AvailablePorts}"
+                                SelectedValuePath="PortName"
+                                SelectedValue="{Binding Dev_Port, Mode=TwoWay}">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="{Binding PortName}" />
+                                            <TextBlock
+                                                Margin="8,0,0,0"
+                                                FontSize="12"
+                                                Foreground="{DynamicResource SecondaryTextBrush}"
+                                                Text="{Binding Description}" />
+                                        </StackPanel>
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                            <Button
+                                Width="32"
+                                Height="32"
+                                Margin="8,0,0,0"
+                                Padding="0"
+                                Command="{Binding RefreshPortsCommand}"
+                                IsEnabled="{Binding IsDeviceConfigEditable}"
+                                ToolTip="刷新串口列表">
+                                <ui:SymbolIcon Symbol="ArrowSync24" />
+                            </Button>
+                        </StackPanel>
+                        <StackPanel Margin="0,12,0,0" Orientation="Horizontal">
+                            <TextBlock
+                                VerticalAlignment="Center"
+                                FontSize="16"
+                                Foreground="{DynamicResource CardForeground}"
+                                Text="波特率" />
+                            <ComboBox
+                                Margin="24,0,0,0"
+                                MinWidth="150"
+                                IsEditable="True"
+                                IsEnabled="{Binding IsDeviceConfigEditable}"
+                                ItemsSource="{Binding BaudRates}"
+                                Text="{Binding Dev_BaudRateText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <TextBlock
+                Margin="10,12,10,4"
+                FontSize="18"
+                Foreground="{DynamicResource CardForeground}"
+                Text="灯带设置" />
+
+            <!--  基本参数  -->
+            <Border
+                Margin="10"
+                Padding="10"
+                Background="{DynamicResource CardBackground}"
+                BorderBrush="{DynamicResource CardBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="{DynamicResource CardCornerRadius}">
+                <UniformGrid Columns="4" Rows="1">
+
+                    <!--  粘贴边数  -->
+                    <Grid Margin="10">
+                        <Border
+                            Padding="15,16"
+                            Background="{DynamicResource InnerPanelBrush}"
+                            CornerRadius="{DynamicResource InnerCornerRadius}">
+                            <StackPanel HorizontalAlignment="Center">
+                                <TextBlock
+                                    HorizontalAlignment="Center"
+                                    FontSize="16"
+                                    Foreground="{DynamicResource CardForeground}"
+                                    Text="粘贴边数" />
+                                <Button
+                                    x:Name="EdgeButton"
+                                    Width="60"
+                                    Height="60"
+                                    Margin="0,10,0,8"
+                                    HorizontalAlignment="Center"
+                                    Click="EdgeButton_Click">
+                                    <ui:SymbolIcon FontSize="28" Symbol="DesktopPulse24" />
+                                </Button>
+                                <TextBlock
+                                    HorizontalAlignment="Center"
+                                    FontSize="15"
+                                    Foreground="{DynamicResource CardForeground}"
+                                    Text="{Binding SelectedEdgeDisplayText}" />
+                            </StackPanel>
+                        </Border>
+                        <Border Margin="0,0,0,-5">
+                            <ui:Flyout x:Name="EdgeFlyout" Placement="Bottom">
+                                <StackPanel>
+                                    <RadioButton Content="三边（上、左、右）" IsChecked="{Binding SelectedEdge, Converter={StaticResource EnumToBooleanConverter}, ConverterParameter={x:Static enums:EdgeEnum.ThreeSides}}" />
+                                    <RadioButton Content="四边（上、下、左、右）" IsChecked="{Binding SelectedEdge, Converter={StaticResource EnumToBooleanConverter}, ConverterParameter={x:Static enums:EdgeEnum.FourSides}}" />
+                                </StackPanel>
+                            </ui:Flyout>
+                        </Border>
+                    </Grid>
+
+                    <!--  粘贴方向  -->
+                    <Grid Margin="10">
+                        <Border
+                            Padding="15,16"
+                            Background="{DynamicResource InnerPanelBrush}"
+                            CornerRadius="{DynamicResource InnerCornerRadius}">
+                            <StackPanel HorizontalAlignment="Center">
+                                <TextBlock
+                                    HorizontalAlignment="Center"
+                                    FontSize="16"
+                                    Foreground="{DynamicResource CardForeground}"
+                                    Text="粘贴方向" />
+                                <Button
+                                    x:Name="DirectionButton"
+                                    Width="60"
+                                    Height="60"
+                                    Margin="0,10,0,8"
+                                    HorizontalAlignment="Center"
+                                    Click="DirectionButton_Click">
+                                    <ui:SymbolIcon FontSize="28" Symbol="BorderNone24" />
+                                </Button>
+                                <TextBlock
+                                    HorizontalAlignment="Center"
+                                    FontSize="15"
+                                    Foreground="{DynamicResource CardForeground}"
+                                    Text="{Binding SelectedDirectionDisplayText}" />
+                            </StackPanel>
+                        </Border>
+                        <Border Margin="0,0,0,-5">
+                            <ui:Flyout x:Name="DirectionFlyout" Placement="Bottom">
+                                <StackPanel>
+                                    <RadioButton Content="从左到右" IsChecked="{Binding SelectedDirection, Converter={StaticResource EnumToBooleanConverter}, ConverterParameter={x:Static enums:DirectionEnum.LeftToRight}}" />
+                                    <RadioButton Content="从右到左" IsChecked="{Binding SelectedDirection, Converter={StaticResource EnumToBooleanConverter}, ConverterParameter={x:Static enums:DirectionEnum.RightToLeft}}" />
+                                </StackPanel>
+                            </ui:Flyout>
+                        </Border>
+                    </Grid>
+
+                    <!--  灯珠数量  -->
+                    <Grid Margin="10">
+                        <Border
+                            Padding="15,16"
+                            Background="{DynamicResource InnerPanelBrush}"
+                            CornerRadius="{DynamicResource InnerCornerRadius}">
+                            <StackPanel HorizontalAlignment="Center">
+                                <TextBlock
+                                    HorizontalAlignment="Center"
+                                    FontSize="16"
+                                    Foreground="{DynamicResource CardForeground}"
+                                    Text="灯珠数量" />
+                                <Button
+                                    x:Name="AmountButton"
+                                    Width="60"
+                                    Height="60"
+                                    Margin="0,10,0,8"
+                                    HorizontalAlignment="Center"
+                                    Click="AmountButton_Click">
+                                    <ui:SymbolIcon FontSize="28" Symbol="LightbulbCircle24" />
+                                </Button>
+                                <TextBlock
+                                    HorizontalAlignment="Center"
+                                    FontSize="15"
+                                    Foreground="{DynamicResource CardForeground}"
+                                    Text="{Binding LightAmount}" />
+                            </StackPanel>
+                        </Border>
+                        <Border Margin="0,0,0,-5">
+                            <ui:Flyout x:Name="AmountFlyout" Placement="Bottom">
+                                <StackPanel MinWidth="170">
+                                    <TextBlock
+                                        Margin="0,0,0,6"
+                                        FontSize="13"
+                                        Text="灯带剪短后按实际灯珠数填写" />
+                                    <ui:NumberBox
+                                        x:Name="AmountNumber"
+                                        Maximum="2048"
+                                        Minimum="1"
+                                        Value="{Binding LightAmount, Mode=TwoWay}" />
+                                </StackPanel>
+                            </ui:Flyout>
+                        </Border>
+                    </Grid>
+
+                    <!--  追光屏幕  -->
+                    <Grid Margin="10">
+                        <Border
+                            Padding="15,16"
+                            Background="{DynamicResource InnerPanelBrush}"
+                            CornerRadius="{DynamicResource InnerCornerRadius}">
+                            <StackPanel HorizontalAlignment="Center">
+                                <TextBlock
+                                    HorizontalAlignment="Center"
+                                    FontSize="16"
+                                    Foreground="{DynamicResource CardForeground}"
+                                    Text="追光屏幕" />
+                                <Button
+                                    x:Name="ScreenButton"
+                                    Width="60"
+                                    Height="60"
+                                    Margin="0,10,0,8"
+                                    HorizontalAlignment="Center"
+                                    Click="ScreenButton_Click">
+                                    <ui:SymbolIcon FontSize="28" Symbol="DesktopCursor24" />
+                                </Button>
+                                <TextBlock
+                                    HorizontalAlignment="Center"
+                                    FontSize="15"
+                                    Foreground="{DynamicResource CardForeground}"
+                                    Text="{Binding SelectedScreen.DisplayName}" />
+                            </StackPanel>
+                        </Border>
+                        <Border Margin="0,0,0,-5">
+                            <ui:Flyout x:Name="ScreenFlyout" Placement="Bottom">
+                                <ComboBox
+                                    MinWidth="180"
+                                    ItemsSource="{Binding AllScreens}"
+                                    SelectedItem="{Binding SelectedScreen, Mode=TwoWay}">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding DisplayName}" />
+                                                <TextBlock
+                                                    Margin="0,2,0,0"
+                                                    FontSize="12"
+                                                    Foreground="{DynamicResource SecondaryTextBrush}"
+                                                    Text="{Binding Resolution}" />
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                </ComboBox>
+                            </ui:Flyout>
+                        </Border>
+                    </Grid>
+                </UniformGrid>
+            </Border>
+
+            <Grid Margin="0,6,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="1.1*" />
+                    <ColumnDefinition Width="0.9*" />
+                </Grid.ColumnDefinitions>
+
+                <!--  布局示意  -->
+                <Border
+                    Grid.Column="0"
+                    Margin="10"
+                    Padding="14,10"
+                    Background="{DynamicResource CardBackground}"
+                    BorderBrush="{DynamicResource CardBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="{DynamicResource CardCornerRadius}">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <Grid>
+                            <TextBlock
+                                VerticalAlignment="Center"
+                                FontSize="15"
+                                Foreground="{DynamicResource CardForeground}"
+                                Text="布局示意" />
+                            <Button
+                                HorizontalAlignment="Right"
+                                Command="{Binding StartMappingTestCommand}"
+                                Content="映射测试" />
+                        </Grid>
+                        <controls:LayoutPreview
+                            Grid.Row="1"
+                            Height="220"
+                            Margin="0,6,0,0"
+                            ScreenHeight="{Binding SelectedScreen.Bounds.Height}"
+                            ScreenWidth="{Binding SelectedScreen.Bounds.Width}"
+                            Settings="{Binding CurrentSampling}" />
+                        <TextBlock
+                            Grid.Row="2"
+                            Margin="0,4,0,0"
+                            FontSize="12"
+                            Foreground="{DynamicResource SecondaryTextBrush}"
+                            Text="橙点为起点(0)，蓝点为终点；映射测试时起点亮红、终点亮蓝，白色光点沿灯带方向移动" />
+                    </Grid>
+                </Border>
+
+                <!--  说明  -->
+                <Border
+                    Grid.Column="1"
+                    Margin="10"
+                    Padding="18,12"
+                    Background="{DynamicResource CardBackground}"
+                    BorderBrush="{DynamicResource CardBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="{DynamicResource CardCornerRadius}">
+                    <StackPanel>
+                        <TextBlock
+                            FontSize="15"
+                            Foreground="{DynamicResource CardForeground}"
+                            Text="设置提示" />
+                        <TextBlock
+                            Margin="0,10,0,0"
+                            FontSize="13"
+                            Foreground="{DynamicResource SecondaryTextBrush}"
+                            TextWrapping="Wrap"
+                            Text="· 灯带可从中间剪短，灯珠数量需与剪短后的实际数量一致。" />
+                        <TextBlock
+                            Margin="0,8,0,0"
+                            FontSize="13"
+                            Foreground="{DynamicResource SecondaryTextBrush}"
+                            TextWrapping="Wrap"
+                            Text="· 粘贴方向决定灯带数据起点与屏幕边缘顺序的对应关系，贴反时可切换方向或使用映射测试确认。" />
+                        <TextBlock
+                            Margin="0,8,0,0"
+                            FontSize="13"
+                            Foreground="{DynamicResource SecondaryTextBrush}"
+                            TextWrapping="Wrap"
+                            Text="· 下方凸起或异形显示器可选三边模式；多屏环境请先选择需要追光的屏幕。" />
+                        <TextBlock
+                            Margin="0,8,0,0"
+                            FontSize="13"
+                            Foreground="{DynamicResource SecondaryTextBrush}"
+                            TextWrapping="Wrap"
+                            Text="· 采样内缩、厚度等范围参数在“灯效 → 屏幕追光”中调整，并可实时投射到屏幕查看。" />
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

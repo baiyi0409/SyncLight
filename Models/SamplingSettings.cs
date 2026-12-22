@@ -94,6 +94,11 @@ namespace SyncLight.Models
         public double GainB { get; set; } = 1.0;
 
         /// <summary>
+        /// 麦克风灵敏度倍率 0.1~4
+        /// </summary>
+        public double MicGain { get; set; } = 1.0;
+
+        /// <summary>
         /// 把越界或非法值修正回合法范围
         /// </summary>
         public void Normalize()
@@ -132,6 +137,10 @@ namespace SyncLight.Models
             GainR = ClampGain(GainR);
             GainG = ClampGain(GainG);
             GainB = ClampGain(GainB);
+
+            if (!double.IsFinite(MicGain))
+                MicGain = 1.0;
+            MicGain = Math.Clamp(MicGain, 0.1, 4.0);
         }
 
         private static double ClampGain(double value)

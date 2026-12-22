@@ -101,7 +101,7 @@ namespace SyncLight.Services.LightEngine
 
         public bool Render(Color[] buffer, SamplingSettings settings, CancellationToken token)
         {
-            double level = Math.Clamp(_monitor.Level, 0.0, 1.0);
+            double level = Math.Clamp(_monitor.Level * settings.MicGain, 0.0, 1.0);
 
             // 起音快、回落慢，避免灯光抖动
             _display = level > _display
@@ -130,6 +130,32 @@ namespace SyncLight.Services.LightEngine
         public void Dispose()
         {
             _monitor.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// 色彩校准帧源：按灯带物理顺序均分为 4 段，依次输出 红 / 绿 / 蓝 / 白，
+    /// 让灯带颜色照到墙上后便于肉眼比对和调整颜色参数。
+    /// </summary>
+    public sealed class CalibrationSource : IFrameSource
+    {
+        public static readonly Color[] ZoneColors =
+        {
+            Color.FromArgb(255, 255, 0, 0),
+            Color.FromArgb(255, 0, 255, 0),
+            Color.FromArgb(255, 0, 0, 255),
+            Color.FromArgb(255, 255, 255, 255)
+        };
+
+        public bool Render(Color[] buffer, SamplingSettings settings, CancellationToken token)
+        {
+            int count = buffer.Length;
+            for (int i = 0; i < count; i++)
+            {
+                int zone = Math.Min(3, i * 4 / count);
+                buffer[i] = ZoneColors[zone];
+            }
+            return true;
         }
     }
 }

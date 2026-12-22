@@ -1,0 +1,218 @@
+<UserControl
+    x:Class="SyncLight.Views.Pages.ToolsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+    xmlns:viewmodels="clr-namespace:SyncLight.ViewModels.Tools"
+    d:DataContext="{d:DesignInstance Type=viewmodels:ToolsViewModel}"
+    d:DesignHeight="800"
+    d:DesignWidth="1080"
+    mc:Ignorable="d">
+    <ScrollViewer Margin="10,0" VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="10,0,10,20">
+            <TextBlock
+                Margin="10,8"
+                FontSize="18"
+                Foreground="{DynamicResource CardForeground}"
+                Text="色彩校准" />
+
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="1.2*" />
+                    <ColumnDefinition Width="0.8*" />
+                </Grid.ColumnDefinitions>
+
+                <!--  校准控制  -->
+                <Border
+                    Grid.Column="0"
+                    Margin="10"
+                    Padding="20,16"
+                    Background="{DynamicResource CardBackground}"
+                    BorderBrush="{DynamicResource CardBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="{DynamicResource CardCornerRadius}">
+                    <StackPanel>
+                        <Grid>
+                            <StackPanel>
+                                <TextBlock
+                                    FontSize="16"
+                                    Foreground="{DynamicResource CardForeground}"
+                                    Text="四区校准输出" />
+                                <TextBlock
+                                    Margin="0,2,0,0"
+                                    FontSize="12"
+                                    Foreground="{DynamicResource SecondaryTextBrush}"
+                                    Text="把灯带均分为 4 段，依次输出 红 / 绿 / 蓝 / 白，颜色照到墙上后对照实物调整参数" />
+                            </StackPanel>
+                            <ui:ToggleSwitch
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Center"
+                                IsChecked="{Binding IsCalibrationEnabled, Mode=TwoWay}" />
+                        </Grid>
+
+                        <Border
+                            Margin="0,12,0,0"
+                            Padding="10,8"
+                            Background="{DynamicResource InnerPanelBrush}"
+                            CornerRadius="{DynamicResource InnerCornerRadius}"
+                            Visibility="{Binding CalibrationHintVisibility}">
+                            <TextBlock
+                                FontSize="13"
+                                Foreground="{DynamicResource CardForeground}"
+                                Text="校准输出已开启：观察四个区域在墙上的颜色，调整下方参数。再次关闭开关即可退出校准。" />
+                        </Border>
+
+                        <TextBlock
+                            Margin="0,14,0,0"
+                            FontSize="13"
+                            Foreground="{DynamicResource SecondaryTextBrush}"
+                            Text="{Binding LedCountText}" />
+
+                        <ItemsControl Margin="0,8,0,0" ItemsSource="{Binding Zones}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <UniformGrid Columns="4" Rows="1" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Margin="4">
+                                        <Border
+                                            Height="64"
+                                            Background="{Binding Brush}"
+                                            CornerRadius="{DynamicResource InnerCornerRadius}" />
+                                        <TextBlock
+                                            Margin="0,6,0,0"
+                                            HorizontalAlignment="Center"
+                                            FontSize="13"
+                                            Foreground="{DynamicResource CardForeground}"
+                                            Text="{Binding Title}" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+
+                        <Border
+                            Height="1"
+                            Margin="0,12,0,10"
+                            Background="{DynamicResource CardBorderBrush}" />
+
+                        <!--  颜色参数  -->
+                        <TextBlock
+                            Margin="0,0,0,0"
+                            FontSize="13"
+                            Foreground="{DynamicResource CardForeground}"
+                            Text="{Binding SaturationFactor, StringFormat=饱和度 {0:F2}}" />
+                        <Slider
+                            Margin="0,2,0,0"
+                            Maximum="3"
+                            Minimum="0.5"
+                            SmallChange="0.05"
+                            Value="{Binding SaturationFactor, Mode=TwoWay}" />
+
+                        <TextBlock
+                            Margin="0,8,0,0"
+                            FontSize="13"
+                            Foreground="{DynamicResource CardForeground}"
+                            Text="{Binding GainRPercent, StringFormat=红色通道增益 {0:F0}%}" />
+                        <Slider
+                            Margin="0,2,0,0"
+                            Maximum="200"
+                            Minimum="0"
+                            Value="{Binding GainRPercent, Mode=TwoWay}" />
+
+                        <TextBlock
+                            Margin="0,8,0,0"
+                            FontSize="13"
+                            Foreground="{DynamicResource CardForeground}"
+                            Text="{Binding GainGPercent, StringFormat=绿色通道增益 {0:F0}%}" />
+                        <Slider
+                            Margin="0,2,0,0"
+                            Maximum="200"
+                            Minimum="0"
+                            Value="{Binding GainGPercent, Mode=TwoWay}" />
+
+                        <TextBlock
+                            Margin="0,8,0,0"
+                            FontSize="13"
+                            Foreground="{DynamicResource CardForeground}"
+                            Text="{Binding GainBPercent, StringFormat=蓝色通道增益 {0:F0}%}" />
+                        <Slider
+                            Margin="0,2,0,0"
+                            Maximum="200"
+                            Minimum="0"
+                            Value="{Binding GainBPercent, Mode=TwoWay}" />
+
+                        <TextBlock
+                            Margin="0,8,0,0"
+                            FontSize="13"
+                            Foreground="{DynamicResource CardForeground}"
+                            Text="{Binding Gamma, StringFormat=Gamma {0:F2}}" />
+                        <Slider
+                            Margin="0,2,0,0"
+                            Maximum="3"
+                            Minimum="0.5"
+                            SmallChange="0.05"
+                            Value="{Binding Gamma, Mode=TwoWay}" />
+
+                        <Button
+                            Margin="0,14,0,0"
+                            HorizontalAlignment="Left"
+                            Command="{Binding ResetColorCalibrationCommand}"
+                            Content="恢复默认" />
+                    </StackPanel>
+                </Border>
+
+                <!--  说明  -->
+                <Border
+                    Grid.Column="1"
+                    Margin="10"
+                    Padding="18,16"
+                    VerticalAlignment="Top"
+                    Background="{DynamicResource CardBackground}"
+                    BorderBrush="{DynamicResource CardBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="{DynamicResource CardCornerRadius}">
+                    <StackPanel>
+                        <TextBlock
+                            FontSize="16"
+                            Foreground="{DynamicResource CardForeground}"
+                            Text="怎么调" />
+                        <TextBlock
+                            Margin="0,12,0,0"
+                            FontSize="13"
+                            Foreground="{DynamicResource SecondaryTextBrush}"
+                            TextWrapping="Wrap"
+                            Text="1. 先连接设备，在“设备”页确认粘贴方向与灯珠数量正确。" />
+                        <TextBlock
+                            Margin="0,10,0,0"
+                            FontSize="13"
+                            Foreground="{DynamicResource SecondaryTextBrush}"
+                            TextWrapping="Wrap"
+                            Text="2. 打开左侧开关，灯带会按序号分成四段显示：红、绿、蓝、白。" />
+                        <TextBlock
+                            Margin="0,10,0,0"
+                            FontSize="13"
+                            Foreground="{DynamicResource SecondaryTextBrush}"
+                            TextWrapping="Wrap"
+                            Text="3. 观察墙面颜色：“红色不够红”可以提高饱和度，或单独拉高红/绿/蓝通道增益；偏色时降低对应通道。" />
+                        <TextBlock
+                            Margin="0,10,0,0"
+                            FontSize="13"
+                            Foreground="{DynamicResource SecondaryTextBrush}"
+                            TextWrapping="Wrap"
+                            Text="4. 亮度偏暗或灰蒙蒙时适当调整 Gamma；所有参数会实时作用于之后的所有灯效，并自动保存。" />
+                        <TextBlock
+                            Margin="0,10,0,0"
+                            FontSize="13"
+                            Foreground="{DynamicResource SecondaryTextBrush}"
+                            TextWrapping="Wrap"
+                            Text="5. 校准完成后关闭左侧开关即可，颜色参数会保留。" />
+                    </StackPanel>
+                </Border>
+            </Grid>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

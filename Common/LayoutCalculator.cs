@@ -52,17 +52,30 @@ namespace SyncLight.Common
     public static class LayoutCalculator
     {
         /// <summary>
-        /// 三边模式标准采样顺序：右(上→下) → 上(左→右) → 左(上→下)
+        /// 三边模式标准链路（从左到右）：左(下→上) → 上(左→右) → 右(上→下)
+        /// 起点位于左下角、终点位于右下角
         /// </summary>
-        private static readonly ScreenEdge[] ThreeEdgeOrder = { ScreenEdge.Right, ScreenEdge.Top, ScreenEdge.Left };
+        private static readonly (ScreenEdge Edge, bool Reversed)[] ThreeEdgeOrder =
+        {
+            (ScreenEdge.Left, true),
+            (ScreenEdge.Top, false),
+            (ScreenEdge.Right, false)
+        };
 
         /// <summary>
-        /// 四边模式标准采样顺序：右(上→下) → 上(左→右) → 左(上→下) → 下(左→右)
+        /// 四边模式标准链路（从左到右）：左(下→上) → 上(左→右) → 右(上→下) → 下(右→左)
         /// </summary>
-        private static readonly ScreenEdge[] FourEdgeOrder = { ScreenEdge.Right, ScreenEdge.Top, ScreenEdge.Left, ScreenEdge.Bottom };
+        private static readonly (ScreenEdge Edge, bool Reversed)[] FourEdgeOrder =
+        {
+            (ScreenEdge.Left, true),
+            (ScreenEdge.Top, false),
+            (ScreenEdge.Right, false),
+            (ScreenEdge.Bottom, true)
+        };
 
         /// <summary>
         /// 根据取样设置和屏幕像素尺寸生成布局分段（按 LED 序号从小到大排列）。
+        /// 起点始终在屏幕下方：从左到右为左下角出发，从右到左为右下角出发。
         /// </summary>
         public static IReadOnlyList<LayoutSegment> Build(SamplingSettings settings, int screenWidth, int screenHeight)
         {
@@ -72,7 +85,7 @@ namespace SyncLight.Common
             var edges = settings.Edge == EdgeEnum.FourSides ? FourEdgeOrder : ThreeEdgeOrder;
             var lengths = new int[edges.Length];
             for (int i = 0; i < edges.Length; i++)
-                lengths[i] = edges[i] is ScreenEdge.Top or ScreenEdge.Bottom ? screenWidth : screenHeight;
+                lengths[i] = edges[i].Edge is ScreenEdge.Top or ScreenEdge.Bottom ? screenWidth : screenHeight;
 
             var counts = AllocateCounts(lengths, Math.Max(0, settings.LedCount));
 
@@ -84,10 +97,10 @@ namespace SyncLight.Common
                     continue;
                 baseSegments.Add(new LayoutSegment
                 {
-                    Edge = edges[i],
+                    Edge = edges[i].Edge,
                     LedStart = index,
                     Count = counts[i],
-                    Reversed = false
+                    Reversed = edges[i].Reversed
                 });
                 index += counts[i];
             }
@@ -106,7 +119,7 @@ namespace SyncLight.Common
                     Edge = seg.Edge,
                     LedStart = index,
                     Count = seg.Count,
-                    Reversed = true
+                    Reversed = !seg.Reversed
                 });
                 index += seg.Count;
             }

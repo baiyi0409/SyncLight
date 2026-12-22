@@ -13,8 +13,9 @@ using System.Windows.Navigation;
 using System.Windows.Shapes;
 using SyncLight.Common;
 using SyncLight.Models;
+using SyncLight.Services.AppearanceService;
 using SyncLight.Services.LightEngine;
-using SyncLight.ViewModels.Home;
+using SyncLight.Services.SettingsService;
 using SyncLight.ViewModels.Main;
 using SyncLight.Views.Pages;
 using Wpf.Ui;
@@ -44,6 +45,7 @@ namespace SyncLight
         private readonly Adalight _adalight;
         private readonly LightEngine _engine;
         private readonly ISnackbarService _snackbarService;
+        private readonly ISettingsService _settingsService;
 
         private HwndSource? _hwndSource;
         private System.Windows.Forms.NotifyIcon? _trayIcon;
@@ -55,14 +57,17 @@ namespace SyncLight
             ISnackbarService snackbarService,
             IContentDialogService contentDialogService,
             Adalight adalight,
-            LightEngine engine)
+            LightEngine engine,
+            ISettingsService settingsService)
         {
+            AppearanceApplier.ApplyCardCornerRadius(settingsService.Current.Appearance.CardCornerRadius);
             InitializeComponent();
 
             _viewModel = viewModel;
             _adalight = adalight;
             _engine = engine;
             _snackbarService = snackbarService;
+            _settingsService = settingsService;
             this.DataContext = _viewModel;
 
             navigationService.SetNavigationControl(MyNavigationView);
@@ -74,6 +79,10 @@ namespace SyncLight
 
         private void FluentWindow_Loaded(object sender, RoutedEventArgs e)
         {
+            var appearance = _settingsService.Current.Appearance;
+            AppearanceApplier.ApplyTheme(appearance.Theme);
+            AppearanceApplier.ApplyBackdrop(appearance.Backdrop);
+
             _viewModel.Navigate((MenuBar)MenuBar.SelectedItem);
 
             var handle = new WindowInteropHelper(this).Handle;

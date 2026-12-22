@@ -13,8 +13,11 @@ using System.Net.Security;
 using Velopack;
 using Wpf.Ui.Appearance;
 using Wpf.Ui.Controls;
-using SyncLight.ViewModels.Home;
+using SyncLight.ViewModels.Device;
+using SyncLight.ViewModels.Effects;
+using SyncLight.ViewModels.Tools;
 using SyncLight.Views.Pages;
+using SyncLight.Services.LightingSession;
 using Wpf.Ui;
 using Wpf.Ui.Abstractions;
 using SyncLight.Common;
@@ -108,18 +111,23 @@ namespace SyncLight
             //AdaLight：端口/波特率/灯珠数在连接前由界面配置，这里只创建空实例
             services.AddSingleton<Adalight>(_ => new Adalight());
             services.AddSingleton<LightEngine>();
+            services.AddSingleton<LightingCoordinator>();
 
             //本地化语言服务
             services.AddSingleton<ILocalizationService, LocalizationService>();
 
             //注册视图模型
             services.AddTransient<IMainViewModel, MainViewModel>();
-            services.AddSingleton<IHomeViewModel, HomeViewModel>();
-            services.AddTransient<ISettingsViewModel, SettingsViewModel>();
+            services.AddSingleton<DeviceViewModel>();
+            services.AddSingleton<EffectsViewModel>();
+            services.AddSingleton<ToolsViewModel>();
+            services.AddSingleton<ISettingsViewModel, SettingsViewModel>();
 
             //注册视图
             services.AddSingleton<MainWindow>();
-            services.AddTransient<HomePage>();
+            services.AddTransient<DevicePage>();
+            services.AddTransient<EffectsPage>();
+            services.AddTransient<ToolsPage>();
             services.AddTransient<SettingsPage>();
         }
 
