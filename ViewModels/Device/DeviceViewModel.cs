@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.Input;
 using SyncLight.Common;
 using SyncLight.Enums;
 using SyncLight.Models;
+using SyncLight.Services.DeviceWatcher;
 using SyncLight.Services.LightingSession;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
@@ -13,26 +14,43 @@ using Wpf.Ui.Controls;
 
 namespace SyncLight.ViewModels.Device
 {
-    public partial class DeviceViewModel : ObservableObject
+    public partial class DeviceViewModel : ObservableObject, IDisposable
     {
         private readonly ISnackbarService _snackbarService;
         private readonly LightingCoordinator _coordinator;
+        private readonly DeviceChangeMonitor _deviceChangeMonitor;
 
         private bool _initializing = true;
         private bool _suppressPersist;
+        private bool _userDisconnected;
+        private bool _disposed;
 
-        public DeviceViewModel(ISnackbarService snackbarService, LightingCoordinator coordinator)
+        public DeviceViewModel(ISnackbarService snackbarService, LightingCoordinator coordinator, DeviceChangeMonitor deviceChangeMonitor)
         {
             _snackbarService = snackbarService;
             _coordinator = coordinator;
+            _deviceChangeMonitor = deviceChangeMonitor;
 
             _coordinator.Device.StateChanged += OnDeviceStateChanged;
+            _deviceChangeMonitor.DevicesChanged += OnDevicesChanged;
 
             InitAllScreens();
             LoadSettingsFromService();
 
             _initializing = false;
             UpdateSamplingSnapshot();
+
+            // 启动时如果保存的串口存在且开启了自动连接，则自动连接
+            if (AutoConnect && !string.IsNullOrWhiteSpace(Dev_Port))
+            {
+                var allPorts = SerialPortDiscovery.GetPorts(false);
+                bool presentUsb = allPorts.Any(p =>
+                    p.IsUsbSerial && string.Equals(p.PortName, Dev_Port, StringComparison.OrdinalIgnoreCase));
+                if (presentUsb)
+                {
+                    System.Windows.Application.Current?.Dispatcher.BeginInvoke(async () => await ConnectAsync(silent: true));
+                }
+            }
         }
 
         public Adalight Device => _coordinator.Device;
@@ -64,7 +82,36 @@ namespace SyncLight.ViewModels.Device
         [ObservableProperty]
         private string _dev_StatusText = "未连接";
 
+        [ObservableProperty]
+        private bool _usbPortsOnly = true;
+
+        [ObservableProperty]
+        private bool _autoConnect = true;
+
         public bool IsDeviceConfigEditable => !Dev_IsOpen && !IsBusy;
+
+        partial void OnUsbPortsOnlyChanged(bool value)
+        {
+            if (_initializing)
+                return;
+
+            _coordinator.Settings.Device.UsbPortsOnly = value;
+            _coordinator.SettingsService.Save();
+
+            var previousSuppress = _suppressPersist;
+            _suppressPersist = true;
+            LoadAvailablePorts(Dev_Port);
+            _suppressPersist = previousSuppress;
+        }
+
+        partial void OnAutoConnectChanged(bool value)
+        {
+            if (_initializing)
+                return;
+
+            _coordinator.Settings.Device.AutoConnect = value;
+            _coordinator.SettingsService.Save();
+        }
 
         partial void OnDev_PortChanged(string value)
         {
@@ -82,7 +129,8 @@ namespace SyncLight.ViewModels.Device
 
         private void LoadAvailablePorts(string? preferredPort)
         {
-            var ports = SerialPortDiscovery.GetPorts();
+            var allPorts = SerialPortDiscovery.GetPorts(false);
+            var ports = UsbPortsOnly ? allPorts.Where(p => p.IsUsbSerial).ToList() : allPorts;
 
             var target = preferredPort;
             if (string.IsNullOrWhiteSpace(target))
@@ -91,7 +139,23 @@ namespace SyncLight.ViewModels.Device
             if (!string.IsNullOrWhiteSpace(target) &&
                 ports.All(p => !string.Equals(p.PortName, target, StringComparison.OrdinalIgnoreCase)))
             {
-                ports.Insert(0, new SerialPortInfo { PortName = target, Description = "未检测到" });
+                var existing = allPorts.FirstOrDefault(p => string.Equals(p.PortName, target, StringComparison.OrdinalIgnoreCase));
+                if (existing != null)
+                {
+                    // 当前端口存在但不是 USB 串口（被过滤掉了），仍然显示出来避免用户困惑
+                    ports.Insert(0, new SerialPortInfo
+                    {
+                        PortName = existing.PortName,
+                        Description = string.IsNullOrWhiteSpace(existing.Description) ? "非 USB 串口" : existing.Description + "（非 USB）",
+                        Vid = existing.Vid,
+                        Pid = existing.Pid,
+                        IsUsbSerial = existing.IsUsbSerial
+                    });
+                }
+                else
+                {
+                    ports.Insert(0, new SerialPortInfo { PortName = target, Description = "未检测到" });
+                }
             }
 
             var previousSuppress = _suppressPersist;
@@ -99,6 +163,33 @@ namespace SyncLight.ViewModels.Device
             AvailablePorts = new ObservableCollection<SerialPortInfo>(ports);
             Dev_Port = target;
             _suppressPersist = previousSuppress;
+        }
+
+        private void OnDevicesChanged(object? sender, EventArgs e)
+        {
+            var previousSuppress = _suppressPersist;
+            _suppressPersist = true;
+            LoadAvailablePorts(Dev_Port);
+            RefreshScreens();
+            _suppressPersist = previousSuppress;
+
+            var allPorts = SerialPortDiscovery.GetPorts(false);
+            var selectedPort = allPorts.FirstOrDefault(p => string.Equals(p.PortName, Dev_Port, StringComparison.OrdinalIgnoreCase));
+            bool selectedPresent = selectedPort != null;
+
+            // 设备被拔出：让串口层进入故障重连状态（重连逻辑会在设备重新插入后自动恢复）
+            if (_coordinator.Device.State == DeviceConnectionState.Connected && !selectedPresent)
+            {
+                _coordinator.Device.NotifyPortLost();
+                return;
+            }
+
+            // USB 设备插入：自动连接保存的串口
+            if (!_coordinator.Device.Connected && !IsBusy && AutoConnect && !_userDisconnected &&
+                selectedPresent && selectedPort!.IsUsbSerial)
+            {
+                _ = ConnectAsync(silent: true);
+            }
         }
 
         [RelayCommand]
@@ -132,11 +223,12 @@ namespace SyncLight.ViewModels.Device
             }
             else
             {
+                _userDisconnected = false;
                 await ConnectAsync();
             }
         }
 
-        private async Task ConnectAsync()
+        private async Task ConnectAsync(bool silent = false)
         {
             if (string.IsNullOrWhiteSpace(Dev_Port))
             {
@@ -165,11 +257,13 @@ namespace SyncLight.ViewModels.Device
 
                 if (ok)
                 {
+                    _userDisconnected = false;
                     PersistDeviceSettings();
                     UpdateSamplingSnapshot();
-                    ShowSnackbar("设备连接", "连接成功", ControlAppearance.Success);
+                    if (!silent)
+                        ShowSnackbar("设备连接", "连接成功", ControlAppearance.Success);
                 }
-                else
+                else if (!silent)
                 {
                     var reason = string.IsNullOrWhiteSpace(error) ? "未知错误" : error;
                     ShowSnackbar("设备连接", $"连接失败：{reason}", ControlAppearance.Danger);
@@ -187,6 +281,7 @@ namespace SyncLight.ViewModels.Device
         private async Task DisconnectAsync()
         {
             IsBusy = true;
+            _userDisconnected = true;
             try
             {
                 await _coordinator.DisconnectAsync();
@@ -340,15 +435,23 @@ namespace SyncLight.ViewModels.Device
         private void InitAllScreens()
         {
             var screens = Screen.AllScreens
-                .Select((screen, index) => new ScreenItem
+                .Select((screen, index) =>
                 {
-                    Index = index + 1,
-                    DeviceName = screen.DeviceName,
-                    DisplayName = $"屏幕 {index + 1}" + (screen.Primary ? "（主屏）" : ""),
-                    Bounds = screen.Bounds,
-                    WorkingArea = screen.WorkingArea,
-                    IsPrimary = screen.Primary,
-                    Resolution = $"{screen.Bounds.Width}x{screen.Bounds.Height}"
+                    string friendly = MonitorNames.GetFriendlyName(screen.DeviceName);
+                    string displayName = string.IsNullOrWhiteSpace(friendly)
+                        ? $"屏幕 {index + 1}"
+                        : friendly;
+
+                    return new ScreenItem
+                    {
+                        Index = index + 1,
+                        DeviceName = screen.DeviceName,
+                        DisplayName = displayName,
+                        Bounds = screen.Bounds,
+                        WorkingArea = screen.WorkingArea,
+                        IsPrimary = screen.Primary,
+                        Resolution = $"{screen.Bounds.Width}x{screen.Bounds.Height}"
+                    };
                 })
                 .ToList();
 
@@ -372,6 +475,8 @@ namespace SyncLight.ViewModels.Device
             var sampling = settings.Sampling;
 
             Dev_BaudRateText = settings.Device.BaudRate.ToString();
+            UsbPortsOnly = settings.Device.UsbPortsOnly;
+            AutoConnect = settings.Device.AutoConnect;
             LightAmount = Math.Clamp(sampling.LedCount, AdalightDefaults.MinLedCount, AdalightDefaults.MaxLedCount);
             SelectedEdge = sampling.Edge;
             SelectedDirection = sampling.Direction;
@@ -417,5 +522,14 @@ namespace SyncLight.ViewModels.Device
         }
 
         #endregion
+
+        public void Dispose()
+        {
+            if (_disposed)
+                return;
+            _disposed = true;
+            _coordinator.Device.StateChanged -= OnDeviceStateChanged;
+            _deviceChangeMonitor.DevicesChanged -= OnDevicesChanged;
+        }
     }
 }

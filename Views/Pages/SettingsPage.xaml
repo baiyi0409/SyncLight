@@ -23,10 +23,7 @@
             <Border
                 Margin="0,0,0,12"
                 Padding="18,14"
-                Background="{DynamicResource CardBackground}"
-                BorderBrush="{DynamicResource CardBorderBrush}"
-                BorderThickness="1"
-                CornerRadius="{DynamicResource CardCornerRadius}">
+                Style="{StaticResource FluentCardStyle}">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
@@ -58,53 +55,11 @@
                 </Grid>
             </Border>
 
-            <!--  材质选择  -->
-            <Border
-                Margin="0,0,0,12"
-                Padding="18,14"
-                Background="{DynamicResource CardBackground}"
-                BorderBrush="{DynamicResource CardBorderBrush}"
-                BorderThickness="1"
-                CornerRadius="{DynamicResource CardCornerRadius}">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <ui:SymbolIcon
-                        VerticalAlignment="Center"
-                        FontSize="24"
-                        Foreground="{DynamicResource CardForeground}"
-                        Symbol="Blur24" />
-                    <StackPanel Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Center">
-                        <TextBlock
-                            FontSize="15"
-                            Foreground="{DynamicResource CardForeground}"
-                            Text="材质选择" />
-                        <TextBlock
-                            Margin="0,2,0,0"
-                            FontSize="12"
-                            Foreground="{DynamicResource SecondaryTextBrush}"
-                            Text="窗口背景材质：云母、亚克力等（实际效果取决于系统版本）" />
-                    </StackPanel>
-                    <ComboBox
-                        Grid.Column="2"
-                        MinWidth="200"
-                        VerticalAlignment="Center"
-                        ItemsSource="{Binding BackdropOptions}"
-                        SelectedIndex="{Binding BackdropIndex, Mode=TwoWay}" />
-                </Grid>
-            </Border>
-
             <!--  卡片圆角  -->
             <Border
                 Margin="0,0,0,12"
                 Padding="18,14"
-                Background="{DynamicResource CardBackground}"
-                BorderBrush="{DynamicResource CardBorderBrush}"
-                BorderThickness="1"
-                CornerRadius="{DynamicResource CardCornerRadius}">
+                Style="{StaticResource FluentCardStyle}">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
@@ -154,10 +109,7 @@
             <Border
                 Margin="0,0,0,12"
                 Padding="18,14"
-                Background="{DynamicResource CardBackground}"
-                BorderBrush="{DynamicResource CardBorderBrush}"
-                BorderThickness="1"
-                CornerRadius="{DynamicResource CardCornerRadius}">
+                Style="{StaticResource FluentCardStyle}">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />

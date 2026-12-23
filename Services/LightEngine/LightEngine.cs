@@ -217,43 +217,77 @@ namespace SyncLight.Services.LightEngine
         }
 
         /// <summary>
-        /// 帧处理：增益 → Gamma → 黑场阈值 → 亮度 → 时间平滑
+        /// 帧处理链（顺序与主流灯控软件一致）：
+        /// 饱和度(Vibrance) → 色相偏移 → 亮度 → Gamma → RGB 通道增益 → 黑场阈值 → 最小亮度下限 → 时间平滑
         /// </summary>
         private void ProcessFrame(Color[] src, Color[] dst, SamplingSettings s, int count)
         {
-            double gamma = s.Gamma;
+            double gamma = Math.Max(0.01, s.Gamma);
+            bool applyGamma = Math.Abs(gamma - 1.0) > 0.001;
             double brightness = s.Brightness;
             double smooth = _hasPrevious ? s.Smoothing : 0.0;
             int blackThreshold = s.BlackThreshold;
+            int minBrightness = s.MinBrightness;
+            float satFactor = s.SaturationFactor;
+            bool applySat = Math.Abs(satFactor - 1f) > 0.001f;
+            double hueShift = s.HueShift;
+            bool applyHue = Math.Abs(hueShift) > 0.01;
+            bool applyHsl = applySat || applyHue;
+            double gainR = s.GainR;
+            double gainG = s.GainG;
+            double gainB = s.GainB;
 
             for (int i = 0; i < count; i++)
             {
                 var c = src[i];
+                double r = c.R / 255.0;
+                double g = c.G / 255.0;
+                double b = c.B / 255.0;
 
-                double r = c.R / 255.0 * s.GainR;
-                double g = c.G / 255.0 * s.GainG;
-                double b = c.B / 255.0 * s.GainB;
-
-                r = Math.Clamp(r, 0.0, 1.0);
-                g = Math.Clamp(g, 0.0, 1.0);
-                b = Math.Clamp(b, 0.0, 1.0);
-
-                if (Math.Abs(gamma - 1.0) > 0.001)
+                // 1. 饱和度 / 色相
+                if (applyHsl)
                 {
-                    r = Math.Pow(r, gamma);
-                    g = Math.Pow(g, gamma);
-                    b = Math.Pow(b, gamma);
+                    AdjustHsl(r, g, b, applySat ? satFactor : 1f, applyHue ? hueShift : 0.0, out r, out g, out b);
                 }
 
+                // 2. 亮度
+                if (Math.Abs(brightness - 1.0) > 0.0001)
+                {
+                    r *= brightness;
+                    g *= brightness;
+                    b *= brightness;
+                }
+
+                // 3. Gamma（数值越大中间调越亮）
+                if (applyGamma)
+                {
+                    r = Math.Pow(Math.Clamp(r, 0.0, 1.0), 1.0 / gamma);
+                    g = Math.Pow(Math.Clamp(g, 0.0, 1.0), 1.0 / gamma);
+                    b = Math.Pow(Math.Clamp(b, 0.0, 1.0), 1.0 / gamma);
+                }
+
+                // 4. RGB 通道增益
+                r = Math.Clamp(r * gainR, 0.0, 1.0);
+                g = Math.Clamp(g * gainG, 0.0, 1.0);
+                b = Math.Clamp(b * gainB, 0.0, 1.0);
+
+                // 5. 黑场阈值
                 if (blackThreshold > 0 && Math.Max(r, Math.Max(g, b)) * 255.0 <= blackThreshold)
                 {
                     r = g = b = 0;
                 }
 
-                r *= brightness;
-                g *= brightness;
-                b *= brightness;
+                // 6. 最小亮度下限
+                if (minBrightness > 0)
+                {
+                    double minValue = minBrightness / 255.0;
+                    if (r < minValue && g < minValue && b < minValue)
+                    {
+                        r = g = b = minValue;
+                    }
+                }
 
+                // 7. 时间平滑
                 if (smooth > 0.0)
                 {
                     var p = _previous[i];
@@ -275,6 +309,61 @@ namespace SyncLight.Services.LightEngine
             }
 
             _hasPrevious = true;
+        }
+
+        private static void AdjustHsl(double r, double g, double b, double saturationMultiplier, double hueShiftDegrees,
+            out double outR, out double outG, out double outB)
+        {
+            double max = Math.Max(r, Math.Max(g, b));
+            double min = Math.Min(r, Math.Min(g, b));
+            double l = (max + min) / 2.0;
+            double h = 0.0;
+            double sat = 0.0;
+
+            if (max - min > 1e-9)
+            {
+                double d = max - min;
+                sat = l > 0.5 ? d / (2.0 - max - min) : d / (max + min);
+
+                if (max == r)
+                    h = (g - b) / d + (g < b ? 6.0 : 0.0);
+                else if (max == g)
+                    h = (b - r) / d + 2.0;
+                else
+                    h = (r - g) / d + 4.0;
+
+                h *= 60.0;
+            }
+
+            sat = Math.Clamp(sat * saturationMultiplier, 0.0, 1.0);
+            h = (h + hueShiftDegrees) % 360.0;
+            if (h < 0)
+                h += 360.0;
+
+            if (sat <= 1e-9)
+            {
+                outR = outG = outB = l;
+                return;
+            }
+
+            double c = (1.0 - Math.Abs(2.0 * l - 1.0)) * sat;
+            double x = c * (1.0 - Math.Abs((h / 60.0) % 2.0 - 1.0));
+            double m = l - c / 2.0;
+
+            double rr = 0, gg = 0, bb = 0;
+            switch ((int)(h / 60.0))
+            {
+                case 0: rr = c; gg = x; break;
+                case 1: rr = x; gg = c; break;
+                case 2: gg = c; bb = x; break;
+                case 3: gg = x; bb = c; break;
+                case 4: rr = x; bb = c; break;
+                default: rr = c; bb = x; break;
+            }
+
+            outR = rr + m;
+            outG = gg + m;
+            outB = bb + m;
         }
 
         private void UpdateFps(Stopwatch clock, long lastWorkStart)

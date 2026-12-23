@@ -1,63 +1,62 @@
 ﻿using SyncLight.Models;
+using SyncLight.Services.ScreenCapture;
 using System.Drawing;
-using System.Drawing.Imaging;
-using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace SyncLight.Common
 {
     /// <summary>
-    /// 屏幕边缘取色：只截取所选屏幕四周的窄条带，按灯珠数量分配每条边的灯珠并逐颗取样。
+    /// 屏幕边缘取色：
+    /// - 通过 ScreenCaptureSession 只截取需要的边缘条带（优先 DXGI，失败自动回退 GDI）
+    /// - 可选自动检测并跳过上下/左右黑边（全屏视频、游戏的 letterbox / pillarbox）
+    /// - 按灯珠数量与布局把条带像素采样为灯珠颜色
     /// </summary>
     public class ScreenEdgeColor : IDisposable
     {
         private readonly object _sync = new();
-        private readonly Dictionary<ScreenEdge, StripBuffer> _buffers = new();
         private bool _disposed;
 
-        /// <summary>
-        /// 每条边复用的位图缓冲，避免每帧重复分配
-        /// </summary>
-        private sealed class StripBuffer : IDisposable
+        // 屏幕与捕获会话状态
+        private string _screenKey = string.Empty;
+        private Screen? _screen;
+        private Rectangle _sessionBounds;
+        private ScreenCaptureSession? _session;
+
+        // 每条边的条带缓冲（以 ScreenEdge 枚举值索引）
+        private readonly byte[]?[] _stripBuffers = new byte[]?[4];
+        private readonly int[] _stripWidths = new int[4];
+        private readonly int[] _stripHeights = new int[4];
+        private readonly int[] _stripStrides = new int[4];
+        private string _appliedGeometryKey = string.Empty;
+
+        // 黑边探测状态
+        private const int ProbeIntervalMs = 600;
+        private const int ProbeCount = 6;
+        private readonly byte[][] _probeBuffers = new byte[ProbeCount][];
+        private int[] _probeStrides = new int[ProbeCount];
+        private string _probeGeometryKey = string.Empty;
+        private bool _probeValid;
+        private long _lastProbeTick;
+        private bool _barsValid;
+        private (int Top, int Bottom, int Left, int Right) _bars;
+
+        private static readonly ScreenEdge[] EdgeOrder =
         {
-            public Bitmap? Bitmap;
-            public Graphics? Graphics;
-            public byte[] Pixels = Array.Empty<byte>();
-            public int Width;
-            public int Height;
-            public int Stride;
+            ScreenEdge.Right, ScreenEdge.Top, ScreenEdge.Left, ScreenEdge.Bottom
+        };
 
-            public void EnsureSize(int width, int height)
-            {
-                if (Bitmap != null && Width == width && Height == height)
-                    return;
-
-                Dispose();
-                Width = width;
-                Height = height;
-                Bitmap = new Bitmap(width, height, PixelFormat.Format32bppArgb);
-                Graphics = Graphics.FromImage(Bitmap);
-            }
-
-            public void Dispose()
-            {
-                Graphics?.Dispose();
-                Bitmap?.Dispose();
-                Graphics = null;
-                Bitmap = null;
-            }
-        }
+        public string CaptureBackend => _session?.BackendName ?? "None";
 
         /// <summary>
-        /// 按取样配置获取一圈灯珠颜色。返回的颜色数量等于 settings.LedCount。
-        /// 布局顺序由 <see cref="LayoutCalculator"/> 决定。
+        /// 按取样配置把灯珠颜色写入 destination（至少需要 settings.LedCount 个元素）。
         /// </summary>
-        public List<Color> GetScreenColor(SamplingSettings settings)
+        public void FillScreenColors(SamplingSettings settings, Color[] destination)
         {
             if (settings == null)
                 throw new ArgumentNullException(nameof(settings));
+            if (destination == null)
+                throw new ArgumentNullException(nameof(destination));
 
-            // 快照一份，避免调用方在取样过程中修改参数
             var cfg = settings.Clone();
             cfg.Normalize();
 
@@ -65,104 +64,349 @@ namespace SyncLight.Common
             var bounds = screen.Bounds;
             int screenWidth = bounds.Width;
             int screenHeight = bounds.Height;
-
-            int maxInset = Math.Max(0, Math.Min(screenWidth, screenHeight) - 1);
-            int offset = Math.Clamp(cfg.EdgeOffset, 0, maxInset);
-            int maxDepth = Math.Max(1, Math.Min(screenWidth, screenHeight) - offset);
-            int depth = Math.Clamp(cfg.SampleDepth, 1, maxDepth);
-
-            var segments = LayoutCalculator.Build(cfg, screenWidth, screenHeight);
+            if (screenWidth <= 0 || screenHeight <= 0)
+                return;
 
             lock (_sync)
             {
                 if (_disposed)
                     throw new ObjectDisposedException(nameof(ScreenEdgeColor));
 
-                var colors = new Color[cfg.LedCount];
-                foreach (var segment in segments)
+                if (_screen == null || !string.Equals(_screenKey, screen.DeviceName, StringComparison.OrdinalIgnoreCase) ||
+                    _sessionBounds != bounds)
                 {
-                    if (segment.Count <= 0)
+                    ResetScreenState(screen);
+                }
+
+                int maxInset = Math.Max(0, Math.Min(screenWidth, screenHeight) - 1);
+                int edgeOffset = Math.Clamp(cfg.EdgeOffset, 0, maxInset);
+
+                // 黑边检测（低频刷新，结果有缓存）
+                if (cfg.AutoCropBlackBars)
+                {
+                    if (!_barsValid || Environment.TickCount64 - _lastProbeTick >= ProbeIntervalMs)
+                        DetectBlackBars(cfg, screenWidth, screenHeight);
+                }
+                else if (_barsValid)
+                {
+                    _barsValid = false;
+                    _bars = default;
+                }
+
+                var bars = _barsValid ? _bars : default;
+                int maxVerticalInset = Math.Max(0, screenHeight / 2 - 1);
+                int maxHorizontalInset = Math.Max(0, screenWidth / 2 - 1);
+                int topInset = Math.Clamp(bars.Top + edgeOffset, 0, maxVerticalInset);
+                int bottomInset = Math.Clamp(bars.Bottom + edgeOffset, 0, maxVerticalInset);
+                int leftInset = Math.Clamp(bars.Left + edgeOffset, 0, maxHorizontalInset);
+                int rightInset = Math.Clamp(bars.Right + edgeOffset, 0, maxHorizontalInset);
+                int depth = Math.Clamp(cfg.SampleDepth, 1, Math.Max(1, Math.Min(screenWidth, screenHeight) - edgeOffset));
+
+                var plan = LayoutCalculator.Build(cfg, screenWidth, screenHeight);
+                bool needTop = false, needRight = false, needBottom = false, needLeft = false;
+                foreach (var segment in plan)
+                {
+                    switch (segment.Edge)
+                    {
+                        case ScreenEdge.Top: needTop = true; break;
+                        case ScreenEdge.Right: needRight = true; break;
+                        case ScreenEdge.Bottom: needBottom = true; break;
+                        case ScreenEdge.Left: needLeft = true; break;
+                    }
+                }
+
+                var rects = new List<Rectangle>(4);
+                var buffers = new List<byte[]>(4);
+                var edges = new List<ScreenEdge>(4);
+
+                foreach (var edge in EdgeOrder)
+                {
+                    bool needed = edge switch
+                    {
+                        ScreenEdge.Top => needTop,
+                        ScreenEdge.Right => needRight,
+                        ScreenEdge.Bottom => needBottom,
+                        _ => needLeft
+                    };
+                    if (!needed)
                         continue;
 
-                    // 每条边只截一次图，然后从缓冲里给该段的灯珠取样
-                    var buffer = CaptureEdge(segment.Edge, bounds, screenWidth, screenHeight, offset, depth);
+                    Rectangle rect;
+                    switch (edge)
+                    {
+                        case ScreenEdge.Top:
+                            rect = new Rectangle(0, topInset, screenWidth, Math.Max(1, Math.Min(depth, screenHeight - topInset)));
+                            break;
+                        case ScreenEdge.Bottom:
+                        {
+                            int height = Math.Max(1, Math.Min(depth, screenHeight - bottomInset));
+                            rect = new Rectangle(0, Math.Max(0, screenHeight - bottomInset - height), screenWidth, height);
+                            break;
+                        }
+                        case ScreenEdge.Left:
+                            rect = new Rectangle(leftInset, 0, Math.Max(1, Math.Min(depth, screenWidth - leftInset)), screenHeight);
+                            break;
+                        default:
+                        {
+                            int width = Math.Max(1, Math.Min(depth, screenWidth - rightInset));
+                            rect = new Rectangle(Math.Max(0, screenWidth - rightInset - width), 0, width, screenHeight);
+                            break;
+                        }
+                    }
+
+                    int required = rect.Width * rect.Height * 4;
+                    ref byte[]? buffer = ref _stripBuffers[(int)edge];
+                    if (buffer == null || buffer.Length < required)
+                        buffer = new byte[required];
+
+                    rects.Add(rect);
+                    buffers.Add(buffer);
+                    edges.Add(edge);
+                }
+
+                if (rects.Count == 0)
+                    return;
+
+                string geometryKey = $"{screenWidth}x{screenHeight}|{topInset},{bottomInset},{leftInset},{rightInset}|{depth}|{(needTop ? 1 : 0)}{(needRight ? 1 : 0)}{(needBottom ? 1 : 0)}{(needLeft ? 1 : 0)}";
+                bool geometryChanged = geometryKey != _appliedGeometryKey;
+
+                _session ??= new ScreenCaptureSession(screen);
+                var outcome = _session.Capture(rects, buffers, geometryChanged ? 40 : 0, out var strides);
+                if (outcome == CaptureOutcome.Failed)
+                {
+                    DisposeSession();
+                    return;
+                }
+
+                if (outcome == CaptureOutcome.Success)
+                {
+                    for (int i = 0; i < edges.Count; i++)
+                    {
+                        int index = (int)edges[i];
+                        _stripWidths[index] = rects[i].Width;
+                        _stripHeights[index] = rects[i].Height;
+                        _stripStrides[index] = strides[i];
+                    }
+                    _appliedGeometryKey = geometryKey;
+                }
+                else if (geometryChanged)
+                {
+                    // 桌面静止时 DXGI 不会立刻给新帧：重置捕获会话，下一帧重新初始化即可拿到最新画面
+                    _session?.Reset();
+                    return;
+                }
+
+                int ledCount = Math.Min(cfg.LedCount, destination.Length);
+                foreach (var segment in plan)
+                {
+                    int edgeIndex = (int)segment.Edge;
+                    byte[]? data = _stripBuffers[edgeIndex];
+                    if (data == null || _stripWidths[edgeIndex] <= 0 || _stripHeights[edgeIndex] <= 0)
+                        continue;
+
+                    int stride = _stripStrides[edgeIndex];
+                    int width = _stripWidths[edgeIndex];
+                    int height = _stripHeights[edgeIndex];
 
                     for (int local = 0; local < segment.Count; local++)
                     {
                         int ledIndex = segment.LedStart + local;
-                        if (ledIndex >= colors.Length)
+                        if (ledIndex >= ledCount)
                             break;
 
                         double ratio = LayoutCalculator.GetRatio(segment, local);
-                        colors[ledIndex] = SampleFromBuffer(buffer, segment.Edge, ratio, cfg.SaturationFactor);
+                        destination[ledIndex] = SampleFromBuffer(data, stride, segment.Edge, ratio, width, height);
                     }
                 }
-
-                return colors.ToList();
             }
         }
 
-        private StripBuffer CaptureEdge(ScreenEdge edge, Rectangle bounds, int screenWidth, int screenHeight,
-            int offset, int depth)
+        /// <summary>
+        /// 兼容旧接口：返回按灯珠顺序排列的颜色列表
+        /// </summary>
+        public List<Color> GetScreenColor(SamplingSettings settings)
         {
-            int srcX, srcY, stripWidth, stripHeight;
-            switch (edge)
-            {
-                case ScreenEdge.Top:
-                    srcX = bounds.X;
-                    srcY = bounds.Y + offset;
-                    stripWidth = screenWidth;
-                    stripHeight = Math.Min(depth, screenHeight - offset);
-                    break;
-                case ScreenEdge.Bottom:
-                    srcX = bounds.X;
-                    srcY = bounds.Y + screenHeight - offset - depth;
-                    stripWidth = screenWidth;
-                    stripHeight = Math.Min(depth, screenHeight - offset);
-                    break;
-                case ScreenEdge.Left:
-                    srcX = bounds.X + offset;
-                    srcY = bounds.Y;
-                    stripWidth = Math.Min(depth, screenWidth - offset);
-                    stripHeight = screenHeight;
-                    break;
-                default: // Right
-                    srcX = bounds.X + screenWidth - offset - depth;
-                    srcY = bounds.Y;
-                    stripWidth = Math.Min(depth, screenWidth - offset);
-                    stripHeight = screenHeight;
-                    break;
-            }
-
-            return Capture(edge, srcX, srcY, stripWidth, stripHeight);
+            var cfg = settings.Clone();
+            cfg.Normalize();
+            var colors = new Color[cfg.LedCount];
+            FillScreenColors(cfg, colors);
+            return colors.ToList();
         }
 
-        private static Color SampleFromBuffer(StripBuffer buffer, ScreenEdge edge, double ratio, float saturationFactor)
+        private void ResetScreenState(Screen screen)
+        {
+            DisposeSession();
+            _screen = screen;
+            _screenKey = screen.DeviceName;
+            _sessionBounds = screen.Bounds;
+            Array.Clear(_stripBuffers, 0, _stripBuffers.Length);
+            Array.Clear(_stripWidths, 0, _stripWidths.Length);
+            Array.Clear(_stripHeights, 0, _stripHeights.Length);
+            Array.Clear(_stripStrides, 0, _stripStrides.Length);
+            _appliedGeometryKey = string.Empty;
+            _probeGeometryKey = string.Empty;
+            _probeValid = false;
+            _barsValid = false;
+            _bars = default;
+            _lastProbeTick = 0;
+        }
+
+        private void DisposeSession()
+        {
+            try { _session?.Dispose(); } catch { /* ignored */ }
+            _session = null;
+        }
+
+        #region 黑边检测
+
+        private void DetectBlackBars(SamplingSettings cfg, int screenWidth, int screenHeight)
+        {
+            if (_session == null || _screen == null)
+                return;
+
+            // 3 条竖直探测线 + 3 条水平探测线
+            var rects = new List<Rectangle>(ProbeCount);
+            int[] xs = { Math.Max(1, screenWidth / 4), Math.Max(1, screenWidth / 2), Math.Max(1, screenWidth * 3 / 4) };
+            int[] ys = { Math.Max(1, screenHeight / 4), Math.Max(1, screenHeight / 2), Math.Max(1, screenHeight * 3 / 4) };
+            for (int i = 0; i < 3; i++)
+                rects.Add(new Rectangle(Math.Min(xs[i], screenWidth - 1), 0, 1, screenHeight));
+            for (int i = 0; i < 3; i++)
+                rects.Add(new Rectangle(0, Math.Min(ys[i], screenHeight - 1), screenWidth, 1));
+
+            var buffers = new List<byte[]>(ProbeCount);
+            for (int i = 0; i < ProbeCount; i++)
+            {
+                int required = rects[i].Width * rects[i].Height * 4;
+                if (_probeBuffers[i] == null || _probeBuffers[i].Length < required)
+                    _probeBuffers[i] = new byte[required];
+                buffers.Add(_probeBuffers[i]);
+            }
+
+            string probeKey = $"{screenWidth}x{screenHeight}";
+            bool firstProbe = _probeGeometryKey != probeKey || !_probeValid;
+            var outcome = _session.Capture(rects, buffers, firstProbe ? 40 : 0, out var strides);
+            _lastProbeTick = Environment.TickCount64;
+
+            if (outcome == CaptureOutcome.Success)
+            {
+                _probeStrides = strides;
+                _probeGeometryKey = probeKey;
+                _probeValid = true;
+            }
+            else if (outcome == CaptureOutcome.NoChange && _probeValid && _probeGeometryKey == probeKey)
+            {
+                // 桌面静止，复用上次探测数据
+            }
+            else
+            {
+                return;
+            }
+
+            int level = cfg.BlackBarLevel;
+            int limitY = Math.Max(1, (int)(screenHeight * 0.4));
+            int limitX = Math.Max(1, (int)(screenWidth * 0.4));
+
+            int top = 0;
+            while (top < limitY && VerticalProbesBlack(top, level))
+                top++;
+            if (top >= limitY)
+                top = 0;
+
+            int bottom = 0;
+            while (bottom < limitY && VerticalProbesBlack(screenHeight - 1 - bottom, level))
+                bottom++;
+            if (bottom >= limitY)
+                bottom = 0;
+
+            int left = 0;
+            while (left < limitX && HorizontalProbesBlack(left, level))
+                left++;
+            if (left >= limitX)
+                left = 0;
+
+            int right = 0;
+            while (right < limitX && HorizontalProbesBlack(screenWidth - 1 - right, level))
+                right++;
+            if (right >= limitX)
+                right = 0;
+
+            // 防止裁掉超过 80% 的画面
+            if (top + bottom > screenHeight * 0.8)
+            {
+                top = 0;
+                bottom = 0;
+            }
+            if (left + right > screenWidth * 0.8)
+            {
+                left = 0;
+                right = 0;
+            }
+
+            _bars = (top, bottom, left, right);
+            _barsValid = true;
+        }
+
+        private bool VerticalProbesBlack(int y, int level)
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                var buffer = _probeBuffers[i];
+                int stride = _probeStrides[i];
+                int idx = y * stride;
+                if (idx + 2 >= buffer.Length)
+                    return false;
+                if (buffer[idx] > level || buffer[idx + 1] > level || buffer[idx + 2] > level)
+                    return false;
+            }
+            return true;
+        }
+
+        private bool HorizontalProbesBlack(int x, int level)
+        {
+            for (int i = 3; i < 6; i++)
+            {
+                var buffer = _probeBuffers[i];
+                int idx = x * 4;
+                if (idx + 2 >= buffer.Length)
+                    return false;
+                if (buffer[idx] > level || buffer[idx + 1] > level || buffer[idx + 2] > level)
+                    return false;
+            }
+            return true;
+        }
+
+        #endregion
+
+        private static Color SampleFromBuffer(byte[] buffer, int stride, ScreenEdge edge, double ratio, int width, int height)
         {
             int r = 0, g = 0, b = 0, n = 0;
             bool horizontal = edge is ScreenEdge.Top or ScreenEdge.Bottom;
 
             if (horizontal)
             {
-                int x = Math.Clamp((int)Math.Round(ratio * (buffer.Width - 1)), 0, buffer.Width - 1);
-                for (int dy = 0; dy < buffer.Height; dy++)
+                int x = Math.Clamp((int)Math.Round(ratio * (width - 1)), 0, width - 1);
+                for (int dy = 0; dy < height; dy++)
                 {
-                    int idx = dy * buffer.Stride + x * 4;
-                    b += buffer.Pixels[idx];
-                    g += buffer.Pixels[idx + 1];
-                    r += buffer.Pixels[idx + 2];
+                    int idx = dy * stride + x * 4;
+                    if (idx + 2 >= buffer.Length)
+                        break;
+                    b += buffer[idx];
+                    g += buffer[idx + 1];
+                    r += buffer[idx + 2];
                     n++;
                 }
             }
             else
             {
-                int y = Math.Clamp((int)Math.Round(ratio * (buffer.Height - 1)), 0, buffer.Height - 1);
-                for (int dx = 0; dx < buffer.Width; dx++)
+                int y = Math.Clamp((int)Math.Round(ratio * (height - 1)), 0, height - 1);
+                for (int dx = 0; dx < width; dx++)
                 {
-                    int idx = y * buffer.Stride + dx * 4;
-                    b += buffer.Pixels[idx];
-                    g += buffer.Pixels[idx + 1];
-                    r += buffer.Pixels[idx + 2];
+                    int idx = y * stride + dx * 4;
+                    if (idx + 2 >= buffer.Length)
+                        break;
+                    b += buffer[idx];
+                    g += buffer[idx + 1];
+                    r += buffer[idx + 2];
                     n++;
                 }
             }
@@ -170,59 +414,7 @@ namespace SyncLight.Common
             if (n == 0)
                 return Color.Black;
 
-            var color = Color.FromArgb(255, r / n, g / n, b / n);
-            return Math.Abs(saturationFactor - 1f) < 0.001f ? color : AdjustSaturation(color, saturationFactor);
-        }
-
-        /// <summary>
-        /// 截取一条边带到缓冲位图并拷贝像素数据。调用方需持有 _sync 锁。
-        /// </summary>
-        private StripBuffer Capture(ScreenEdge edge, int srcX, int srcY, int width, int height)
-        {
-            if (!_buffers.TryGetValue(edge, out var buffer))
-            {
-                buffer = new StripBuffer();
-                _buffers[edge] = buffer;
-            }
-
-            buffer.EnsureSize(width, height);
-
-            try
-            {
-                buffer.Graphics!.CopyFromScreen(srcX, srcY, 0, 0, new Size(width, height), CopyPixelOperation.SourceCopy);
-
-                var data = buffer.Bitmap!.LockBits(
-                    new Rectangle(0, 0, width, height),
-                    ImageLockMode.ReadOnly,
-                    PixelFormat.Format32bppArgb);
-
-                try
-                {
-                    int stride = Math.Abs(data.Stride);
-                    int required = stride * height;
-                    if (buffer.Pixels.Length < required)
-                        buffer.Pixels = new byte[required];
-
-                    Marshal.Copy(data.Scan0, buffer.Pixels, 0, required);
-                    buffer.Stride = stride;
-                }
-                finally
-                {
-                    buffer.Bitmap.UnlockBits(data);
-                }
-            }
-            catch (Exception)
-            {
-                // 截图失败（例如锁屏、显卡驱动异常）时返回黑色，避免读到旧数据或越界
-                int stride = Math.Max(buffer.Stride, width * 4);
-                int required = stride * height;
-                if (buffer.Pixels.Length < required)
-                    buffer.Pixels = new byte[required];
-                Array.Clear(buffer.Pixels, 0, buffer.Pixels.Length);
-                buffer.Stride = stride;
-            }
-
-            return buffer;
+            return Color.FromArgb(255, r / n, g / n, b / n);
         }
 
         private static Screen ResolveScreen(string? deviceName)
@@ -239,85 +431,6 @@ namespace SyncLight.Common
             return Screen.PrimaryScreen ?? screens.First();
         }
 
-        /// <summary>
-        /// 调整颜色的饱和度。
-        /// </summary>
-        /// <param name="color">原始颜色</param>
-        /// <param name="factor">饱和度系数 (1.0=不变, &gt;1.0=增加, &lt;1.0=降低)</param>
-        private static Color AdjustSaturation(Color color, float factor)
-        {
-            if ((color.R == color.G && color.G == color.B) || color.A == 0)
-                return color;
-
-            // 1. RGB 转 HSL
-            float r = color.R / 255f;
-            float g = color.G / 255f;
-            float b = color.B / 255f;
-
-            float max = Math.Max(Math.Max(r, g), b);
-            float min = Math.Min(Math.Min(r, g), b);
-            float l = (max + min) / 2f;
-            float h, s;
-
-            if (max == min)
-            {
-                h = 0;
-                s = 0;
-            }
-            else
-            {
-                float d = max - min;
-                s = l > 0.5f ? d / (2f - max - min) : d / (max + min);
-
-                if (max == r)
-                    h = (g - b) / d + (g < b ? 6f : 0f);
-                else if (max == g)
-                    h = (b - r) / d + 2f;
-                else
-                    h = (r - g) / d + 4f;
-
-                h /= 6f;
-            }
-
-            // 2. 调整饱和度
-            s *= factor;
-            if (s > 1f) s = 1f;
-            if (s < 0f) s = 0f;
-
-            // 3. HSL 转 RGB
-            float rNew, gNew, bNew;
-
-            if (s == 0)
-            {
-                rNew = gNew = bNew = l;
-            }
-            else
-            {
-                float q = l < 0.5f ? l * (1f + s) : l + s - l * s;
-                float p = 2f * l - q;
-
-                rNew = HueToRgb(p, q, h + 1f / 3f);
-                gNew = HueToRgb(p, q, h);
-                bNew = HueToRgb(p, q, h - 1f / 3f);
-            }
-
-            return Color.FromArgb(
-                color.A,
-                Math.Clamp((int)(rNew * 255f + 0.5f), 0, 255),
-                Math.Clamp((int)(gNew * 255f + 0.5f), 0, 255),
-                Math.Clamp((int)(bNew * 255f + 0.5f), 0, 255));
-        }
-
-        private static float HueToRgb(float p, float q, float t)
-        {
-            if (t < 0f) t += 1f;
-            if (t > 1f) t -= 1f;
-            if (t < 1f / 6f) return p + (q - p) * 6f * t;
-            if (t < 1f / 2f) return q;
-            if (t < 2f / 3f) return p + (q - p) * (2f / 3f - t) * 6f;
-            return p;
-        }
-
         public void Dispose()
         {
             lock (_sync)
@@ -325,9 +438,7 @@ namespace SyncLight.Common
                 if (_disposed)
                     return;
                 _disposed = true;
-                foreach (var buffer in _buffers.Values)
-                    buffer.Dispose();
-                _buffers.Clear();
+                DisposeSession();
             }
         }
     }

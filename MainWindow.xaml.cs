@@ -14,7 +14,9 @@ using System.Windows.Shapes;
 using SyncLight.Common;
 using SyncLight.Models;
 using SyncLight.Services.AppearanceService;
+using SyncLight.Services.DeviceWatcher;
 using SyncLight.Services.LightEngine;
+using SyncLight.Services.LightingSession;
 using SyncLight.Services.SettingsService;
 using SyncLight.ViewModels.Main;
 using SyncLight.Views.Pages;
@@ -30,6 +32,7 @@ namespace SyncLight
     {
         private const int HotkeyId = 0x5A11;
         private const int WmHotkey = 0x0312;
+        private const int WmDeviceChange = 0x0219;
         private const uint ModAlt = 0x0001;
         private const uint ModControl = 0x0002;
         private const uint ModNoRepeat = 0x4000;
@@ -46,9 +49,12 @@ namespace SyncLight
         private readonly LightEngine _engine;
         private readonly ISnackbarService _snackbarService;
         private readonly ISettingsService _settingsService;
+        private readonly LightingCoordinator _coordinator;
+        private readonly DeviceChangeMonitor _deviceChangeMonitor;
 
         private HwndSource? _hwndSource;
         private System.Windows.Forms.NotifyIcon? _trayIcon;
+        private System.Windows.Forms.ToolStripMenuItem? _trayLightsItem;
         private bool _hotkeyRegistered;
 
         public MainWindow(
@@ -58,7 +64,9 @@ namespace SyncLight
             IContentDialogService contentDialogService,
             Adalight adalight,
             LightEngine engine,
-            ISettingsService settingsService)
+            ISettingsService settingsService,
+            LightingCoordinator coordinator,
+            DeviceChangeMonitor deviceChangeMonitor)
         {
             AppearanceApplier.ApplyCardCornerRadius(settingsService.Current.Appearance.CardCornerRadius);
             InitializeComponent();
@@ -68,7 +76,11 @@ namespace SyncLight
             _engine = engine;
             _snackbarService = snackbarService;
             _settingsService = settingsService;
+            _coordinator = coordinator;
+            _deviceChangeMonitor = deviceChangeMonitor;
             this.DataContext = _viewModel;
+
+            _coordinator.LightsOnChanged += OnLightsOnChanged;
 
             navigationService.SetNavigationControl(MyNavigationView);
             snackbarService.SetSnackbarPresenter(SnackbarPresenter);
@@ -81,7 +93,6 @@ namespace SyncLight
         {
             var appearance = _settingsService.Current.Appearance;
             AppearanceApplier.ApplyTheme(appearance.Theme);
-            AppearanceApplier.ApplyBackdrop(appearance.Backdrop);
 
             _viewModel.Navigate((MenuBar)MenuBar.SelectedItem);
 
@@ -98,7 +109,21 @@ namespace SyncLight
                 ToggleBlackout();
                 handled = true;
             }
+            else if (msg == WmDeviceChange)
+            {
+                // USB 串口 / 显示设备热插拔
+                _deviceChangeMonitor.NotifyChanged();
+            }
             return IntPtr.Zero;
+        }
+
+        private void OnLightsOnChanged(object? sender, bool lightsOn)
+        {
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (_trayLightsItem != null)
+                    _trayLightsItem.Text = lightsOn ? "关灯" : "开灯";
+            });
         }
 
         private void ToggleBlackout()
@@ -125,6 +150,11 @@ namespace SyncLight
             {
                 var menu = new System.Windows.Forms.ContextMenuStrip();
                 menu.Items.Add("显示主窗口", null, (_, _) => RestoreWindow());
+
+                _trayLightsItem = new System.Windows.Forms.ToolStripMenuItem(_coordinator.LightsOn ? "关灯" : "开灯");
+                _trayLightsItem.Click += (_, _) => _coordinator.ToggleLights();
+                menu.Items.Add(_trayLightsItem);
+
                 menu.Items.Add("黑屏 / 恢复 (Ctrl+Alt+L)", null, (_, _) => ToggleBlackout());
                 menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
                 menu.Items.Add("退出", null, (_, _) => Close());
@@ -161,6 +191,7 @@ namespace SyncLight
                 _hotkeyRegistered = false;
             }
             _hwndSource?.RemoveHook(WndProc);
+            _coordinator.LightsOnChanged -= OnLightsOnChanged;
 
             if (_trayIcon != null)
             {

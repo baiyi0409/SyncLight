@@ -19,5 +19,15 @@ namespace SyncLight.Models
         /// 写入失败后是否自动重连
         /// </summary>
         public bool AutoReconnect { get; set; } = true;
+
+        /// <summary>
+        /// 仅显示 USB 串口设备（过滤主板串口、蓝牙串口等）
+        /// </summary>
+        public bool UsbPortsOnly { get; set; } = true;
+
+        /// <summary>
+        /// 设备插入（热插拔）后自动连接上次的串口
+        /// </summary>
+        public bool AutoConnect { get; set; } = true;
     }
 }

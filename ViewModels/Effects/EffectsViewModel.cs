@@ -107,7 +107,7 @@ namespace SyncLight.ViewModels.Effects
 
         partial void OnSelectedSwatchChanged(object? value)
         {
-            if (_initializing || _suppressColorUpdate)
+            if (_initializing || _suppressColorUpdate || _updatingFromCoordinator)
                 return;
 
             if (value is System.Windows.Media.Color color)
@@ -127,6 +127,8 @@ namespace SyncLight.ViewModels.Effects
                     ColorHex = $"#{mediaColor.R:X2}{mediaColor.G:X2}{mediaColor.B:X2}";
 
                 SelectedSwatch = FindSwatch(mediaColor);
+                // 选择纯色时清除情景模式的选中状态，保证各灯效模式互斥
+                SelectedPreset = null;
             }
             finally
             {
@@ -226,10 +228,49 @@ namespace SyncLight.ViewModels.Effects
         private int _sampleDepth = 1;
 
         [ObservableProperty]
-        private double _saturationFactor = 2.0;
+        private bool _autoCropBlackBars = true;
+
+        [ObservableProperty]
+        private int _blackBarLevel = 8;
 
         [ObservableProperty]
         private bool _showSyncRange;
+
+        [ObservableProperty]
+        private double _smoothing;
+
+        [ObservableProperty]
+        private int _targetFps = 60;
+
+        partial void OnSmoothingChanged(double value)
+        {
+            if (_initializing) return;
+            _coordinator.Settings.Sampling.Smoothing = Math.Clamp(value, 0.0, 0.9);
+            _coordinator.SaveAndApply();
+        }
+
+        partial void OnTargetFpsChanged(int value)
+        {
+            if (_initializing) return;
+            _coordinator.Settings.Sampling.TargetFps = Math.Clamp(value, 5, 120);
+            _coordinator.SaveAndApply();
+        }
+
+        partial void OnAutoCropBlackBarsChanged(bool value)
+        {
+            if (_initializing) return;
+            _coordinator.Settings.Sampling.AutoCropBlackBars = value;
+            _coordinator.SaveAndApply();
+            UpdateOverlay();
+        }
+
+        partial void OnBlackBarLevelChanged(int value)
+        {
+            if (_initializing) return;
+            _coordinator.Settings.Sampling.BlackBarLevel = Math.Clamp(value, 0, 255);
+            _coordinator.SaveAndApply();
+            UpdateOverlay();
+        }
 
         partial void OnIsSyncEnabledChanged(bool value)
         {
@@ -269,13 +310,6 @@ namespace SyncLight.ViewModels.Effects
             UpdateOverlay();
         }
 
-        partial void OnSaturationFactorChanged(double value)
-        {
-            if (_initializing) return;
-            _coordinator.Settings.Sampling.SaturationFactor = (float)Math.Clamp(value, 0.0, 4.0);
-            _coordinator.SaveAndApply();
-        }
-
         partial void OnShowSyncRangeChanged(bool value)
         {
             if (_initializing) return;
@@ -303,6 +337,143 @@ namespace SyncLight.ViewModels.Effects
         [ObservableProperty]
         private double _micGainPercent = 100;
 
+        public IReadOnlyList<string> AudioSourceOptions { get; } = new[] { "系统声音", "麦克风" };
+
+        public IReadOnlyList<string> AudioModeOptions { get; } = new[]
+        {
+            "频谱律动", "能量脉冲", "节拍心跳", "频谱流动", "流星坠落", "星点闪烁"
+        };
+
+        [ObservableProperty]
+        private int _selectedAudioSourceIndex;
+
+        [ObservableProperty]
+        private int _selectedAudioModeIndex;
+
+        [ObservableProperty]
+        private string _audioColor1Hex = "#FF35A7FF";
+
+        [ObservableProperty]
+        private string _audioColor2Hex = "#FF9B6BFF";
+
+        [ObservableProperty]
+        private string _audioColor3Hex = "#FFFF6B6B";
+
+        [ObservableProperty]
+        private System.Windows.Media.Color _audioColor1Value = System.Windows.Media.Color.FromRgb(0x35, 0xA7, 0xFF);
+
+        [ObservableProperty]
+        private System.Windows.Media.Color _audioColor2Value = System.Windows.Media.Color.FromRgb(0x9B, 0x6B, 0xFF);
+
+        [ObservableProperty]
+        private System.Windows.Media.Color _audioColor3Value = System.Windows.Media.Color.FromRgb(0xFF, 0x6B, 0x6B);
+
+        partial void OnSelectedAudioSourceIndexChanged(int value)
+        {
+            if (_initializing || _updatingFromCoordinator)
+                return;
+
+            var mode = value == 1 ? AudioSourceMode.Microphone : AudioSourceMode.System;
+            _coordinator.Settings.Sampling.AudioSource = mode;
+            _coordinator.SaveAndApply();
+
+            // 正在运行时切换音源，重启音频采集
+            if (_coordinator.ActiveEffect == ActiveEffect.Mic && !_coordinator.RestartAudio())
+            {
+                ShowSnackbar("声光律动", "切换音频来源失败：未找到可用的音频设备", ControlAppearance.Caution);
+            }
+        }
+
+        partial void OnSelectedAudioModeIndexChanged(int value)
+        {
+            if (_initializing || _updatingFromCoordinator)
+                return;
+
+            _coordinator.Settings.Sampling.AudioMode =
+                (AudioEffectMode)Math.Clamp(value, (int)AudioEffectMode.SpectrumBars, (int)AudioEffectMode.StarTwinkle);
+            _coordinator.SaveAndApply();
+        }
+
+        partial void OnAudioColor1HexChanged(string value)
+        {
+            if (_initializing || _suppressColorUpdate) return;
+            if (TryParseHexColor(value, out var color)) ApplyAudioColor(1, color, updateHex: false);
+        }
+
+        partial void OnAudioColor2HexChanged(string value)
+        {
+            if (_initializing || _suppressColorUpdate) return;
+            if (TryParseHexColor(value, out var color)) ApplyAudioColor(2, color, updateHex: false);
+        }
+
+        partial void OnAudioColor3HexChanged(string value)
+        {
+            if (_initializing || _suppressColorUpdate) return;
+            if (TryParseHexColor(value, out var color)) ApplyAudioColor(3, color, updateHex: false);
+        }
+
+        partial void OnAudioColor1ValueChanged(System.Windows.Media.Color value)
+        {
+            if (_initializing || _suppressColorUpdate) return;
+            ApplyAudioColor(1, value, updateHex: true);
+        }
+
+        partial void OnAudioColor2ValueChanged(System.Windows.Media.Color value)
+        {
+            if (_initializing || _suppressColorUpdate) return;
+            ApplyAudioColor(2, value, updateHex: true);
+        }
+
+        partial void OnAudioColor3ValueChanged(System.Windows.Media.Color value)
+        {
+            if (_initializing || _suppressColorUpdate) return;
+            ApplyAudioColor(3, value, updateHex: true);
+        }
+
+        private void ApplyAudioColor(int index, System.Windows.Media.Color color, bool updateHex)
+        {
+            string hex = $"#FF{color.R:X2}{color.G:X2}{color.B:X2}";
+            _suppressColorUpdate = true;
+            try
+            {
+                switch (index)
+                {
+                    case 1:
+                        if (updateHex) AudioColor1Hex = hex;
+                        AudioColor1Value = System.Windows.Media.Color.FromRgb(color.R, color.G, color.B);
+                        break;
+                    case 2:
+                        if (updateHex) AudioColor2Hex = hex;
+                        AudioColor2Value = System.Windows.Media.Color.FromRgb(color.R, color.G, color.B);
+                        break;
+                    default:
+                        if (updateHex) AudioColor3Hex = hex;
+                        AudioColor3Value = System.Windows.Media.Color.FromRgb(color.R, color.G, color.B);
+                        break;
+                }
+            }
+            finally
+            {
+                _suppressColorUpdate = false;
+            }
+
+            var s = _coordinator.Settings.Sampling;
+            switch (index)
+            {
+                case 1: s.AudioColor1 = hex; break;
+                case 2: s.AudioColor2 = hex; break;
+                default: s.AudioColor3 = hex; break;
+            }
+            _coordinator.SaveAndApply();
+        }
+
+        private static System.Windows.Media.Color ParseColorOrDefault(string? hex, System.Windows.Media.Color fallback)
+        {
+            if (TryParseHexColor(hex, out var color))
+                return System.Windows.Media.Color.FromRgb(color.R, color.G, color.B);
+            return fallback;
+        }
+
         partial void OnIsMicEnabledChanged(bool value)
         {
             if (_initializing || _updatingFromCoordinator)
@@ -313,7 +484,7 @@ namespace SyncLight.ViewModels.Effects
                 if (!_coordinator.StartMic())
                 {
                     SetFlag(() => IsMicEnabled = false);
-                    ShowSnackbar("声光律动", "请确认已连接灯带，且存在可用的麦克风设备", ControlAppearance.Caution);
+                    ShowSnackbar("声光律动", "请确认已连接灯带，且所选音频来源（系统声音/麦克风）可用", ControlAppearance.Caution);
                 }
             }
             else if (_coordinator.ActiveEffect == ActiveEffect.Mic)
@@ -378,7 +549,10 @@ namespace SyncLight.ViewModels.Effects
 
             if (!_coordinator.StartEmbedded(value.Id))
             {
-                SetFlag(() => SelectedPreset = null);
+                // 推迟到当前选中变更处理完成后再清除，避免 ListBox 在绑定回写过程中把选中状态写回
+                var dispatcher = System.Windows.Application.Current?.Dispatcher
+                    ?? System.Windows.Threading.Dispatcher.CurrentDispatcher;
+                dispatcher.BeginInvoke(() => SetFlag(() => SelectedPreset = null));
                 ShowSnackbar("情景模式", "请先在“设备”页连接灯带", ControlAppearance.Caution);
             }
         }
@@ -433,6 +607,18 @@ namespace SyncLight.ViewModels.Effects
                 IsMicEnabled = effect == ActiveEffect.Mic;
                 if (effect != ActiveEffect.Embedded)
                     SelectedPreset = null;
+
+                // 各灯效模式互斥：仅纯色模式（或未开启时）保留当前预设色块的选中标记
+                if (effect == ActiveEffect.SolidColor || effect == ActiveEffect.None)
+                {
+                    var solidColor = _coordinator.SolidColor;
+                    SelectedSwatch = FindSwatch(System.Windows.Media.Color.FromRgb(
+                        solidColor.R, solidColor.G, solidColor.B));
+                }
+                else
+                {
+                    SelectedSwatch = null;
+                }
 
                 ActiveEffectText = effect switch
                 {
@@ -489,10 +675,39 @@ namespace SyncLight.ViewModels.Effects
                     EdgeOffset = sampling.EdgeOffset;
                 if (SampleDepth != sampling.SampleDepth)
                     SampleDepth = sampling.SampleDepth;
-                if (Math.Abs(SaturationFactor - sampling.SaturationFactor) > 0.001)
-                    SaturationFactor = sampling.SaturationFactor;
                 if (Math.Abs(MicGainPercent - sampling.MicGain * 100.0) > 0.01)
                     MicGainPercent = sampling.MicGain * 100.0;
+                if (AutoCropBlackBars != sampling.AutoCropBlackBars)
+                    AutoCropBlackBars = sampling.AutoCropBlackBars;
+                if (BlackBarLevel != sampling.BlackBarLevel)
+                    BlackBarLevel = sampling.BlackBarLevel;
+                if (Math.Abs(Smoothing - sampling.Smoothing) > 0.001)
+                    Smoothing = sampling.Smoothing;
+                if (TargetFps != sampling.TargetFps)
+                    TargetFps = sampling.TargetFps;
+
+                int sourceIndex = sampling.AudioSource == AudioSourceMode.Microphone ? 1 : 0;
+                if (SelectedAudioSourceIndex != sourceIndex)
+                    SelectedAudioSourceIndex = sourceIndex;
+                int modeIndex = Math.Clamp((int)sampling.AudioMode, 0, AudioModeOptions.Count - 1);
+                if (SelectedAudioModeIndex != modeIndex)
+                    SelectedAudioModeIndex = modeIndex;
+
+                if (!string.Equals(AudioColor1Hex, sampling.AudioColor1, StringComparison.OrdinalIgnoreCase))
+                {
+                    AudioColor1Hex = sampling.AudioColor1;
+                    AudioColor1Value = ParseColorOrDefault(sampling.AudioColor1, AudioColor1Value);
+                }
+                if (!string.Equals(AudioColor2Hex, sampling.AudioColor2, StringComparison.OrdinalIgnoreCase))
+                {
+                    AudioColor2Hex = sampling.AudioColor2;
+                    AudioColor2Value = ParseColorOrDefault(sampling.AudioColor2, AudioColor2Value);
+                }
+                if (!string.Equals(AudioColor3Hex, sampling.AudioColor3, StringComparison.OrdinalIgnoreCase))
+                {
+                    AudioColor3Hex = sampling.AudioColor3;
+                    AudioColor3Value = ParseColorOrDefault(sampling.AudioColor3, AudioColor3Value);
+                }
             }
             finally
             {
@@ -545,8 +760,19 @@ namespace SyncLight.ViewModels.Effects
             BrightnessPercent = Math.Clamp(sampling.Brightness * 100.0, 0.0, 100.0);
             EdgeOffset = Math.Clamp(sampling.EdgeOffset, 0, 512);
             SampleDepth = Math.Clamp(sampling.SampleDepth, 1, 64);
-            SaturationFactor = Math.Clamp(sampling.SaturationFactor, 0.0, 4.0);
+            AutoCropBlackBars = sampling.AutoCropBlackBars;
+            BlackBarLevel = Math.Clamp(sampling.BlackBarLevel, 0, 255);
+            Smoothing = Math.Clamp(sampling.Smoothing, 0.0, 0.9);
+            TargetFps = Math.Clamp(sampling.TargetFps, 5, 120);
             MicGainPercent = Math.Clamp(sampling.MicGain * 100.0, 10.0, 400.0);
+            SelectedAudioSourceIndex = sampling.AudioSource == AudioSourceMode.Microphone ? 1 : 0;
+            SelectedAudioModeIndex = Math.Clamp((int)sampling.AudioMode, 0, AudioModeOptions.Count - 1);
+            AudioColor1Hex = sampling.AudioColor1;
+            AudioColor2Hex = sampling.AudioColor2;
+            AudioColor3Hex = sampling.AudioColor3;
+            AudioColor1Value = ParseColorOrDefault(sampling.AudioColor1, AudioColor1Value);
+            AudioColor2Value = ParseColorOrDefault(sampling.AudioColor2, AudioColor2Value);
+            AudioColor3Value = ParseColorOrDefault(sampling.AudioColor3, AudioColor3Value);
             ShowSyncRange = false;
 
             var solid = _coordinator.SolidColor;

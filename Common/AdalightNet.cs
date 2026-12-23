@@ -431,6 +431,30 @@ namespace SyncLight.Common
                 StartReconnect();
         }
 
+        /// <summary>
+        /// 热插拔监视发现当前串口已从系统消失时调用：
+        /// 关闭端口并进入故障状态，若开启自动重连则等待设备重新插入后恢复。
+        /// </summary>
+        public void NotifyPortLost()
+        {
+            bool shouldReconnect;
+            lock (_sync)
+            {
+                if (_state != DeviceConnectionState.Connected || _comPort == null)
+                    return;
+
+                _lastError = "设备已拔出或串口已移除";
+                ClosePortLocked();
+                _state = DeviceConnectionState.Faulted;
+                shouldReconnect = _autoReconnect && !_disconnectRequested && !_disposedValue;
+            }
+
+            RaiseStateChanged(DeviceConnectionState.Faulted, _lastError);
+
+            if (shouldReconnect)
+                StartReconnect();
+        }
+
         private void StartReconnect()
         {
             CancelReconnect();

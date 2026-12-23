@@ -1,5 +1,6 @@
-using Microsoft.Win32;
 using System.IO.Ports;
+using System.Management;
+using System.Text.RegularExpressions;
 
 namespace SyncLight.Common
 {
@@ -9,6 +10,21 @@ namespace SyncLight.Common
 
         public string Description { get; init; } = string.Empty;
 
+        /// <summary>
+        /// USB 设备 VID（十六进制 4 位，非 USB 串口为空）
+        /// </summary>
+        public string Vid { get; init; } = string.Empty;
+
+        /// <summary>
+        /// USB 设备 PID（十六进制 4 位，非 USB 串口为空）
+        /// </summary>
+        public string Pid { get; init; } = string.Empty;
+
+        /// <summary>
+        /// 是否为 USB 串口设备（排除主板自带串口、蓝牙串口等）
+        /// </summary>
+        public bool IsUsbSerial { get; init; }
+
         public string DisplayName => string.IsNullOrWhiteSpace(Description)
             ? PortName
             : $"{PortName}  {Description}";
@@ -17,36 +33,116 @@ namespace SyncLight.Common
     }
 
     /// <summary>
-    /// 枚举本机串口，并尽量从注册表读取友好名称（如 USB-SERIAL CH340）
+    /// 枚举本机串口：通过 WMI 读取 USB VID/PID 与设备名称，支持只显示 USB 串口
     /// </summary>
     public static class SerialPortDiscovery
     {
         private const string SerialClassKey =
             @"SYSTEM\CurrentControlSet\Control\Class\{4d36e978-e325-11ce-bfc1-08002be10318}";
 
-        public static List<SerialPortInfo> GetPorts()
+        private static readonly Regex PortNameRegex = new(@"\((COM\d+)\)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex VidPidRegex = new(@"VID_([0-9A-Fa-f]{4})&PID_([0-9A-Fa-f]{4})", RegexOptions.Compiled);
+        private static readonly Regex TrailingPortRegex = new(@"\s*\(COM\d+\)\s*$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        /// <summary>
+        /// 获取串口列表。usbOnly 为 true 时只返回 USB 串口设备。
+        /// </summary>
+        public static List<SerialPortInfo> GetPorts(bool usbOnly)
         {
-            var names = new List<string>();
+            var all = GetAllPorts();
+            if (!usbOnly)
+                return all;
+
+            return all.Where(p => p.IsUsbSerial).ToList();
+        }
+
+        private static List<SerialPortInfo> GetAllPorts()
+        {
+            var map = new Dictionary<string, SerialPortInfo>(StringComparer.OrdinalIgnoreCase);
+
+            // 1. WMI 查询所有含 (COMx) 的即插即用设备，能拿到 PNPDeviceID（含 VID/PID）和友好名称
             try
             {
-                names = SerialPort.GetPortNames()
-                    .Distinct(StringComparer.OrdinalIgnoreCase)
-                    .OrderBy(GetPortNumber)
-                    .ThenBy(n => n, StringComparer.OrdinalIgnoreCase)
-                    .ToList();
+                using var searcher = new ManagementObjectSearcher(
+                    "SELECT Name, PNPDeviceID, Description FROM Win32_PnPEntity WHERE Name LIKE '%(COM%'");
+                using var results = searcher.Get();
+
+                foreach (ManagementObject item in results)
+                {
+                    try
+                    {
+                        string name = item["Name"]?.ToString() ?? string.Empty;
+                        string pnp = item["PNPDeviceID"]?.ToString() ?? string.Empty;
+                        string desc = item["Description"]?.ToString() ?? string.Empty;
+
+                        var portMatch = PortNameRegex.Match(name);
+                        if (!portMatch.Success)
+                            continue;
+
+                        string portName = portMatch.Groups[1].Value.ToUpperInvariant();
+                        string vid = string.Empty;
+                        string pid = string.Empty;
+                        var vp = VidPidRegex.Match(pnp);
+                        if (vp.Success)
+                        {
+                            vid = vp.Groups[1].Value.ToUpperInvariant();
+                            pid = vp.Groups[2].Value.ToUpperInvariant();
+                        }
+
+                        bool isUsb = pnp.StartsWith("USB", StringComparison.OrdinalIgnoreCase) || !string.IsNullOrEmpty(vid);
+
+                        string friendly = TrailingPortRegex.Replace(name, string.Empty).Trim();
+                        if (string.IsNullOrWhiteSpace(friendly))
+                            friendly = desc;
+
+                        map[portName] = new SerialPortInfo
+                        {
+                            PortName = portName,
+                            Description = friendly,
+                            Vid = vid,
+                            Pid = pid,
+                            IsUsbSerial = isUsb
+                        };
+                    }
+                    catch
+                    {
+                        // 单个设备条目读取失败不影响其它端口
+                    }
+                }
             }
             catch
             {
-                // 忽略枚举异常，返回空列表
+                // WMI 不可用时回退到普通枚举
             }
 
-            var descriptions = ReadFriendlyNames();
-
-            return names.Select(name => new SerialPortInfo
+            // 2. 用 SerialPort.GetPortNames + 注册表友好名称补齐 WMI 未覆盖的端口（含非 USB 串口）
+            var registryNames = ReadFriendlyNames();
+            try
             {
-                PortName = name,
-                Description = descriptions.TryGetValue(name, out var desc) ? desc : string.Empty
-            }).ToList();
+                foreach (var portName in SerialPort.GetPortNames())
+                {
+                    string key = portName.ToUpperInvariant();
+                    if (map.ContainsKey(key))
+                        continue;
+
+                    registryNames.TryGetValue(portName, out var desc);
+                    map[key] = new SerialPortInfo
+                    {
+                        PortName = key,
+                        Description = desc ?? string.Empty,
+                        IsUsbSerial = false
+                    };
+                }
+            }
+            catch
+            {
+                // 忽略枚举异常
+            }
+
+            return map.Values
+                .OrderBy(p => GetPortNumber(p.PortName))
+                .ThenBy(p => p.PortName, StringComparer.OrdinalIgnoreCase)
+                .ToList();
         }
 
         private static int GetPortNumber(string portName)
@@ -62,7 +158,7 @@ namespace SyncLight.Common
             var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             try
             {
-                using var classKey = Registry.LocalMachine.OpenSubKey(SerialClassKey);
+                using var classKey = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(SerialClassKey);
                 if (classKey == null)
                     return result;
 
@@ -93,7 +189,7 @@ namespace SyncLight.Common
             }
             catch
             {
-                // 无权限或非 Windows 环境时忽略，仅显示端口名
+                // 无权限或非 Windows 环境时忽略
             }
 
             return result;

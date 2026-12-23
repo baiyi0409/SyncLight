@@ -18,6 +18,7 @@ using SyncLight.ViewModels.Effects;
 using SyncLight.ViewModels.Tools;
 using SyncLight.Views.Pages;
 using SyncLight.Services.LightingSession;
+using SyncLight.Services.DeviceWatcher;
 using Wpf.Ui;
 using Wpf.Ui.Abstractions;
 using SyncLight.Common;
@@ -112,6 +113,7 @@ namespace SyncLight
             services.AddSingleton<Adalight>(_ => new Adalight());
             services.AddSingleton<LightEngine>();
             services.AddSingleton<LightingCoordinator>();
+            services.AddSingleton<DeviceChangeMonitor>();
 
             //本地化语言服务
             services.AddSingleton<ILocalizationService, LocalizationService>();

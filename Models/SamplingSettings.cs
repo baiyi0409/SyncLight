@@ -38,6 +38,16 @@ namespace SyncLight.Models
         public int EdgeOffset { get; set; } = 5;
 
         /// <summary>
+        /// 是否自动检测并跳过屏幕四周的黑边（全屏视频/游戏的上下或左右黑边）
+        /// </summary>
+        public bool AutoCropBlackBars { get; set; } = true;
+
+        /// <summary>
+        /// 黑边判定阈值（0~255）：像素最大通道不超过该值视为黑色
+        /// </summary>
+        public int BlackBarLevel { get; set; } = 8;
+
+        /// <summary>
         /// 采样条带厚度（像素）。1 表示只取一条线，越大越平滑
         /// </summary>
         public int SampleDepth { get; set; } = 1;
@@ -48,7 +58,17 @@ namespace SyncLight.Models
         public float SaturationFactor { get; set; } = 2f;
 
         /// <summary>
-        /// Gamma 校正（1.0 = 关闭）
+        /// 色相偏移（度，-180 ~ 180）
+        /// </summary>
+        public double HueShift { get; set; } = 0.0;
+
+        /// <summary>
+        /// 最小亮度下限（0~255）：三个通道都低于该值时提升到该灰度值，0 表示关闭
+        /// </summary>
+        public int MinBrightness { get; set; } = 0;
+
+        /// <summary>
+        /// Gamma 校正（1.0 = 关闭，数值越大中间调越亮）
         /// </summary>
         public double Gamma { get; set; } = 1.0;
 
@@ -94,9 +114,36 @@ namespace SyncLight.Models
         public double GainB { get; set; } = 1.0;
 
         /// <summary>
-        /// 麦克风灵敏度倍率 0.1~4
+        /// 麦克风/音频灵敏度倍率 0.1~4
         /// </summary>
         public double MicGain { get; set; } = 1.0;
+
+        /// <summary>
+        /// 声光律动的音频来源
+        /// </summary>
+        [JsonConverter(typeof(StringEnumConverter))]
+        public AudioSourceMode AudioSource { get; set; } = AudioSourceMode.System;
+
+        /// <summary>
+        /// 声光律动的灯效模式
+        /// </summary>
+        [JsonConverter(typeof(StringEnumConverter))]
+        public AudioEffectMode AudioMode { get; set; } = AudioEffectMode.SpectrumBars;
+
+        /// <summary>
+        /// 声光律动主色
+        /// </summary>
+        public string AudioColor1 { get; set; } = "#FF35A7FF";
+
+        /// <summary>
+        /// 声光律动辅助色
+        /// </summary>
+        public string AudioColor2 { get; set; } = "#FF9B6BFF";
+
+        /// <summary>
+        /// 声光律动强调色
+        /// </summary>
+        public string AudioColor3 { get; set; } = "#FFFF6B6B";
 
         /// <summary>
         /// 把越界或非法值修正回合法范围
@@ -112,7 +159,21 @@ namespace SyncLight.Models
 
             LedCount = Math.Clamp(LedCount, AdalightDefaults.MinLedCount, AdalightDefaults.MaxLedCount);
             EdgeOffset = Math.Clamp(EdgeOffset, 0, 512);
+            BlackBarLevel = Math.Clamp(BlackBarLevel, 0, 255);
             SampleDepth = Math.Clamp(SampleDepth, 1, 64);
+
+            if (!double.IsFinite(HueShift))
+                HueShift = 0.0;
+            HueShift = Math.Clamp(HueShift, -180.0, 180.0);
+            MinBrightness = Math.Clamp(MinBrightness, 0, 255);
+
+            if (!Enum.IsDefined(typeof(AudioSourceMode), AudioSource))
+                AudioSource = AudioSourceMode.System;
+            if (!Enum.IsDefined(typeof(AudioEffectMode), AudioMode))
+                AudioMode = AudioEffectMode.SpectrumBars;
+            AudioColor1 = NormalizeHex(AudioColor1, "#FF35A7FF");
+            AudioColor2 = NormalizeHex(AudioColor2, "#FF9B6BFF");
+            AudioColor3 = NormalizeHex(AudioColor3, "#FFFF6B6B");
 
             if (!float.IsFinite(SaturationFactor))
                 SaturationFactor = 1f;
@@ -148,6 +209,32 @@ namespace SyncLight.Models
             if (!double.IsFinite(value))
                 return 1.0;
             return Math.Clamp(value, 0.0, 2.0);
+        }
+
+        private static string NormalizeHex(string? value, string fallback)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+                return fallback;
+
+            string text = value.Trim();
+            if (!text.StartsWith("#"))
+                text = "#" + text;
+
+            string hex = text.Substring(1);
+            bool validLength = hex.Length == 3 || hex.Length == 6 || hex.Length == 8;
+            if (!validLength || !hex.All(Uri.IsHexDigit))
+                return fallback;
+
+            if (hex.Length == 3)
+            {
+                hex = new string(new[] { hex[0], hex[0], hex[1], hex[1], hex[2], hex[2] });
+            }
+            else if (hex.Length == 6)
+            {
+                hex = "FF" + hex;
+            }
+
+            return "#" + hex.ToUpperInvariant();
         }
 
         public SamplingSettings Clone() => (SamplingSettings)MemberwiseClone();

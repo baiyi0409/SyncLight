@@ -6,7 +6,7 @@ using Wpf.Ui.Controls;
 namespace SyncLight.Services.AppearanceService
 {
     /// <summary>
-    /// 应用主题、窗口材质与开机自启
+    /// 应用主题与开机自启
     /// </summary>
     public static class AppearanceApplier
     {
@@ -42,7 +42,10 @@ namespace SyncLight.Services.AppearanceService
                 resources["ApplicationBackgroundBrush"] = CreateBrush(dark ? "#1B1C20" : "#ECEFF3");
                 resources["CardBackground"] = CreateBrush(dark ? "#2A2C31" : "#FFFFFF");
                 resources["CardForeground"] = CreateBrush(dark ? "#F3F4F6" : "#1B1D22");
-                resources["CardBorderBrush"] = CreateBrush(dark ? "#454852" : "#D3D9E2");
+                // Fluent 卡片描边：上浅下深的细微渐变，比纯色线更有层次
+                resources["CardBorderBrush"] = CreateVerticalGradient(
+                    dark ? "#4A4D57" : "#E7EAEF",
+                    dark ? "#34363C" : "#D2D9E3");
                 resources["SecondaryTextBrush"] = CreateBrush(dark ? "#B8BEC9" : "#5B6472");
                 resources["InnerPanelBrush"] = CreateBrush(dark ? "#34373D" : "#F2F5F9");
                 resources["TileHoverBrush"] = CreateBrush(dark ? "#14FFFFFF" : "#0F000000");
@@ -54,33 +57,30 @@ namespace SyncLight.Services.AppearanceService
             }
         }
 
-        private static System.Windows.Media.SolidColorBrush CreateBrush(string hex)
+        private static System.Windows.Media.LinearGradientBrush CreateVerticalGradient(string topHex, string bottomHex)
         {
-            var color = (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(hex);
-            var brush = new System.Windows.Media.SolidColorBrush(color);
+            var brush = new System.Windows.Media.LinearGradientBrush
+            {
+                StartPoint = new System.Windows.Point(0.5, 0),
+                EndPoint = new System.Windows.Point(0.5, 1)
+            };
+            brush.GradientStops.Add(new System.Windows.Media.GradientStop(ParseColor(topHex), 0));
+            brush.GradientStops.Add(new System.Windows.Media.GradientStop(ParseColor(bottomHex), 1));
             brush.Freeze();
             return brush;
         }
 
-        public static void ApplyBackdrop(string backdrop)
+        private static System.Windows.Media.Color ParseColor(string hex)
         {
-            try
-            {
-                if (System.Windows.Application.Current?.MainWindow is not FluentWindow window)
-                    return;
+            return (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(hex);
+        }
 
-                window.WindowBackdropType = backdrop switch
-                {
-                    "Acrylic" => WindowBackdropType.Acrylic,
-                    "Tabbed" => WindowBackdropType.Tabbed,
-                    "None" => WindowBackdropType.None,
-                    _ => WindowBackdropType.Mica
-                };
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine("ApplyBackdrop failed: " + ex.Message);
-            }
+        private static System.Windows.Media.SolidColorBrush CreateBrush(string hex)
+        {
+            var color = ParseColor(hex);
+            var brush = new System.Windows.Media.SolidColorBrush(color);
+            brush.Freeze();
+            return brush;
         }
 
         public const string CardCornerRadiusKey = "CardCornerRadius";

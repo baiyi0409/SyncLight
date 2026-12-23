@@ -2,6 +2,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using SyncLight.Models;
 using SyncLight.Services.LightingSession;
+using SyncLight.Views.Windows;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Media;
@@ -27,6 +28,7 @@ namespace SyncLight.ViewModels.Tools
         private bool _initializing = true;
         private bool _updatingFromCoordinator;
         private bool _disposed;
+        private CalibrationScreenWindow? _calibrationScreen;
 
         public ToolsViewModel(ISnackbarService snackbarService, LightingCoordinator coordinator)
         {
@@ -62,6 +64,12 @@ namespace SyncLight.ViewModels.Tools
 
         [ObservableProperty]
         private double _saturationFactor = 2.0;
+
+        [ObservableProperty]
+        private double _hueShift;
+
+        [ObservableProperty]
+        private int _minBrightness;
 
         [ObservableProperty]
         private double _gamma = 1.0;
@@ -101,6 +109,20 @@ namespace SyncLight.ViewModels.Tools
             _coordinator.SaveAndApply();
         }
 
+        partial void OnHueShiftChanged(double value)
+        {
+            if (_initializing) return;
+            _coordinator.Settings.Sampling.HueShift = Math.Clamp(value, -180.0, 180.0);
+            _coordinator.SaveAndApply();
+        }
+
+        partial void OnMinBrightnessChanged(int value)
+        {
+            if (_initializing) return;
+            _coordinator.Settings.Sampling.MinBrightness = Math.Clamp(value, 0, 255);
+            _coordinator.SaveAndApply();
+        }
+
         partial void OnGammaChanged(double value)
         {
             if (_initializing) return;
@@ -135,6 +157,8 @@ namespace SyncLight.ViewModels.Tools
             var defaults = new SamplingSettings();
             var s = _coordinator.Settings.Sampling;
             s.SaturationFactor = defaults.SaturationFactor;
+            s.HueShift = defaults.HueShift;
+            s.MinBrightness = defaults.MinBrightness;
             s.Gamma = defaults.Gamma;
             s.GainR = defaults.GainR;
             s.GainG = defaults.GainG;
@@ -142,6 +166,37 @@ namespace SyncLight.ViewModels.Tools
 
             _coordinator.SaveAndApply();
             ShowSnackbar("色彩校准", "已恢复默认颜色参数", ControlAppearance.Secondary);
+        }
+
+        /// <summary>
+        /// 打开全屏校准屏幕：显示测试图案，配合屏幕追光用肉眼确认边数、方向与颜色
+        /// </summary>
+        [RelayCommand]
+        private void OpenCalibrationScreen()
+        {
+            if (_calibrationScreen != null)
+            {
+                _calibrationScreen.Activate();
+                return;
+            }
+
+            // 已连接且当前没有在跑屏幕追光/校准时，自动开启屏幕追光，校准图案会实时映射到灯带
+            if (_coordinator.IsConnected &&
+                _coordinator.ActiveEffect is not (ActiveEffect.ScreenSync or ActiveEffect.Calibration or ActiveEffect.MappingTest))
+            {
+                _coordinator.StartSync();
+            }
+
+            var sampling = _coordinator.Settings.Sampling;
+            var screen = System.Windows.Forms.Screen.AllScreens.FirstOrDefault(s =>
+                             string.Equals(s.DeviceName, sampling.ScreenDeviceName, StringComparison.OrdinalIgnoreCase))
+                         ?? System.Windows.Forms.Screen.PrimaryScreen
+                         ?? System.Windows.Forms.Screen.AllScreens.First();
+
+            var window = new CalibrationScreenWindow(screen.Bounds);
+            _calibrationScreen = window;
+            window.Closed += (_, _) => _calibrationScreen = null;
+            window.Show();
         }
 
         private void OnActiveEffectChanged(object? sender, ActiveEffect effect)
@@ -182,6 +237,8 @@ namespace SyncLight.ViewModels.Tools
         {
             var sampling = _coordinator.Settings.Sampling;
             SaturationFactor = Math.Clamp(sampling.SaturationFactor, 0.0, 4.0);
+            HueShift = Math.Clamp(sampling.HueShift, -180.0, 180.0);
+            MinBrightness = Math.Clamp(sampling.MinBrightness, 0, 255);
             Gamma = Math.Clamp(sampling.Gamma, 0.2, 3.0);
             GainRPercent = Math.Clamp(sampling.GainR * 100.0, 0.0, 200.0);
             GainGPercent = Math.Clamp(sampling.GainG * 100.0, 0.0, 200.0);
@@ -234,6 +291,7 @@ namespace SyncLight.ViewModels.Tools
             if (_disposed)
                 return;
             _disposed = true;
+            try { _calibrationScreen?.Close(); } catch { /* ignored */ }
             _coordinator.ActiveEffectChanged -= OnActiveEffectChanged;
             _coordinator.SettingsApplied -= OnSettingsApplied;
         }

@@ -132,22 +132,40 @@ namespace SyncLight.Controls
             var typeface = new Typeface(new FontFamily("Microsoft YaHei UI, Segoe UI"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
             double pixelsPerDip = VisualTreeHelper.GetDpi(this).PixelsPerDip;
 
-            // 起点 / 终点标记
+            // 起点 / 终点标记（四边模式下首尾在同一角，上下错开显示避免文字重叠）
+            bool pointsClose = false;
+            if (firstPoint.HasValue && lastPoint.HasValue && settings.LedCount > 1)
+            {
+                var a = firstPoint.Value;
+                var b = lastPoint.Value;
+                pointsClose = Math.Abs(a.X - b.X) < 72 && Math.Abs(a.Y - b.Y) < 28;
+            }
+
             if (firstPoint.HasValue)
             {
                 var p = firstPoint.Value;
                 dc.DrawEllipse(Brushes.Red, null, p, 4.5, 4.5);
-                DrawText(dc, "起点 0", new Point(
-                    Math.Clamp(p.X - 18, 2, Math.Max(2, width - 46)),
-                    p.Y > height / 2 ? p.Y - 20 : p.Y + 8), typeface, 11, Brushes.Red, pixelsPerDip);
+                var origin = pointsClose
+                    ? new Point(
+                        Math.Clamp(p.X - 18, 2, Math.Max(2, width - 50)),
+                        Math.Max(2, p.Y - 26))
+                    : new Point(
+                        Math.Clamp(p.X - 18, 2, Math.Max(2, width - 46)),
+                        p.Y > height / 2 ? p.Y - 20 : p.Y + 8);
+                DrawText(dc, "起点 0", origin, typeface, 11, Brushes.Red, pixelsPerDip);
             }
             if (lastPoint.HasValue && settings.LedCount > 1)
             {
                 var p = lastPoint.Value;
                 dc.DrawEllipse(Brushes.RoyalBlue, null, p, 4.5, 4.5);
-                DrawText(dc, $"终点 {settings.LedCount - 1}", new Point(
-                    Math.Clamp(p.X - 26, 2, Math.Max(2, width - 66)),
-                    p.Y > height / 2 ? p.Y - 20 : p.Y + 8), typeface, 11, Brushes.RoyalBlue, pixelsPerDip);
+                var origin = pointsClose
+                    ? new Point(
+                        Math.Clamp(p.X - 26, 2, Math.Max(2, width - 66)),
+                        Math.Min(height - 16, p.Y + 6))
+                    : new Point(
+                        Math.Clamp(p.X - 26, 2, Math.Max(2, width - 66)),
+                        p.Y > height / 2 ? p.Y - 20 : p.Y + 8);
+                DrawText(dc, $"终点 {settings.LedCount - 1}", origin, typeface, 11, Brushes.RoyalBlue, pixelsPerDip);
             }
 
             // 中间说明文字

@@ -29,10 +29,7 @@
                     Grid.Column="0"
                     Margin="10"
                     Padding="20,16"
-                    Background="{DynamicResource CardBackground}"
-                    BorderBrush="{DynamicResource CardBorderBrush}"
-                    BorderThickness="1"
-                    CornerRadius="{DynamicResource CardCornerRadius}">
+                    Style="{StaticResource FluentCardStyle}">
                     <StackPanel>
                         <Grid>
                             <StackPanel>
@@ -97,7 +94,7 @@
                         <Border
                             Height="1"
                             Margin="0,12,0,10"
-                            Background="{DynamicResource CardBorderBrush}" />
+                            Background="{DynamicResource CardStrokeColorDefaultBrush}" />
 
                         <!--  颜色参数  -->
                         <TextBlock
@@ -111,6 +108,30 @@
                             Minimum="0.5"
                             SmallChange="0.05"
                             Value="{Binding SaturationFactor, Mode=TwoWay}" />
+
+                        <TextBlock
+                            Margin="0,8,0,0"
+                            FontSize="13"
+                            Foreground="{DynamicResource CardForeground}"
+                            Text="{Binding HueShift, StringFormat=色相偏移 {0:F0}°}" />
+                        <Slider
+                            Margin="0,2,0,0"
+                            Maximum="180"
+                            Minimum="-180"
+                            Value="{Binding HueShift, Mode=TwoWay}" />
+
+                        <TextBlock
+                            Margin="0,8,0,0"
+                            FontSize="13"
+                            Foreground="{DynamicResource CardForeground}"
+                            Text="{Binding MinBrightness, StringFormat=最小亮度下限 {0:F0}（0 为关闭）}" />
+                        <Slider
+                            Margin="0,2,0,0"
+                            IsSnapToTickEnabled="True"
+                            Maximum="255"
+                            Minimum="0"
+                            TickFrequency="1"
+                            Value="{Binding MinBrightness, Mode=TwoWay}" />
 
                         <TextBlock
                             Margin="0,8,0,0"
@@ -165,21 +186,41 @@
                     </StackPanel>
                 </Border>
 
-                <!--  说明  -->
-                <Border
-                    Grid.Column="1"
-                    Margin="10"
-                    Padding="18,16"
-                    VerticalAlignment="Top"
-                    Background="{DynamicResource CardBackground}"
-                    BorderBrush="{DynamicResource CardBorderBrush}"
-                    BorderThickness="1"
-                    CornerRadius="{DynamicResource CardCornerRadius}">
-                    <StackPanel>
-                        <TextBlock
-                            FontSize="16"
-                            Foreground="{DynamicResource CardForeground}"
-                            Text="怎么调" />
+                <StackPanel Grid.Column="1" VerticalAlignment="Top">
+                    <!--  校准屏幕  -->
+                    <Border
+                        Margin="10,10,10,0"
+                        Padding="18,16"
+                        Style="{StaticResource FluentCardStyle}">
+                        <StackPanel>
+                            <TextBlock
+                                FontSize="16"
+                                Foreground="{DynamicResource CardForeground}"
+                                Text="校准屏幕" />
+                            <TextBlock
+                                Margin="0,8,0,0"
+                                FontSize="13"
+                                Foreground="{DynamicResource SecondaryTextBrush}"
+                                TextWrapping="Wrap"
+                                Text="全屏显示测试图案（四色象限 / 边缘色带 / 彩虹渐变 / 纯白），配合屏幕追光用肉眼确认粘贴方向、边数与颜色映射是否正确。已连接时会自动开启屏幕追光。" />
+                            <Button
+                                Margin="0,12,0,0"
+                                HorizontalAlignment="Left"
+                                Command="{Binding OpenCalibrationScreenCommand}"
+                                Content="打开校准屏幕" />
+                        </StackPanel>
+                    </Border>
+
+                    <!--  说明  -->
+                    <Border
+                        Margin="10"
+                        Padding="18,16"
+                        Style="{StaticResource FluentCardStyle}">
+                        <StackPanel>
+                            <TextBlock
+                                FontSize="16"
+                                Foreground="{DynamicResource CardForeground}"
+                                Text="怎么调" />
                         <TextBlock
                             Margin="0,12,0,0"
                             FontSize="13"
@@ -210,8 +251,9 @@
                             Foreground="{DynamicResource SecondaryTextBrush}"
                             TextWrapping="Wrap"
                             Text="5. 校准完成后关闭左侧开关即可，颜色参数会保留。" />
-                    </StackPanel>
-                </Border>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
             </Grid>
         </StackPanel>
     </ScrollViewer>

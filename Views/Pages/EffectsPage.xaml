@@ -35,10 +35,10 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Root" Property="Background" Value="{DynamicResource TileHoverBrush}" />
+                                <Setter TargetName="Root" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
                             </Trigger>
                             <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="Root" Property="Background" Value="{DynamicResource TileSelectedBrush}" />
+                                <Setter TargetName="Root" Property="Background" Value="{DynamicResource AccentFillColorTertiaryBrush}" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -60,10 +60,7 @@
                 <Border
                     Margin="10"
                     Padding="18,14"
-                    Background="{DynamicResource CardBackground}"
-                    BorderBrush="{DynamicResource CardBorderBrush}"
-                    BorderThickness="1"
-                    CornerRadius="{DynamicResource CardCornerRadius}">
+                    Style="{StaticResource FluentCardStyle}">
                     <StackPanel>
                         <StackPanel Orientation="Horizontal">
                             <TextBlock
@@ -97,10 +94,7 @@
                 <Border
                     Margin="10"
                     Padding="18,12"
-                    Background="{DynamicResource CardBackground}"
-                    BorderBrush="{DynamicResource CardBorderBrush}"
-                    BorderThickness="1"
-                    CornerRadius="{DynamicResource CardCornerRadius}">
+                    Style="{StaticResource FluentCardStyle}">
                     <StackPanel>
                         <Grid>
                             <TextBlock
@@ -146,6 +140,8 @@
                                         Height="48"
                                         VerticalAlignment="Center"
                                         Background="{Binding SolidPreviewBrush}"
+                                        BorderBrush="{DynamicResource ControlStrokeColorSecondaryBrush}"
+                                        BorderThickness="1"
                                         CornerRadius="24" />
 
                                     <!--  预设色块  -->
@@ -163,14 +159,25 @@
                                         </ListBox.Template>
                                         <ListBox.ItemTemplate>
                                             <DataTemplate>
-                                                <Border
-                                                    Width="32"
-                                                    Height="32"
-                                                    Margin="4"
-                                                    Background="{Binding ., Converter={StaticResource ColorToSolidColorBrushConverter}}"
-                                                    BorderBrush="{DynamicResource ListViewItemBackgroundPointerOver}"
-                                                    BorderThickness="4"
-                                                    CornerRadius="16" />
+                                                <Grid Width="30" Height="30">
+                                                    <Ellipse
+                                                        Fill="{Binding ., Converter={StaticResource ColorToSolidColorBrushConverter}}"
+                                                        Stroke="{DynamicResource ControlStrokeColorSecondaryBrush}"
+                                                        StrokeThickness="1" />
+                                                    <Path
+                                                        Width="12"
+                                                        Height="10"
+                                                        HorizontalAlignment="Center"
+                                                        VerticalAlignment="Center"
+                                                        Data="M 1,5 L 4.5,8.5 L 11,1.5"
+                                                        Stretch="Uniform"
+                                                        Stroke="{Binding ., Converter={StaticResource ColorToContrastBrushConverter}}"
+                                                        StrokeEndLineCap="Round"
+                                                        StrokeLineJoin="Round"
+                                                        StrokeStartLineCap="Round"
+                                                        StrokeThickness="2"
+                                                        Visibility="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                                </Grid>
                                             </DataTemplate>
                                         </ListBox.ItemTemplate>
                                     </ListBox>
@@ -197,12 +204,6 @@
                                         Foreground="{DynamicResource SecondaryTextBrush}"
                                         Text="支持 #RGB / #RRGGBB" />
                                 </StackPanel>
-
-                                <TextBlock
-                                    Margin="0,8,0,0"
-                                    FontSize="12"
-                                    Foreground="{DynamicResource SecondaryTextBrush}"
-                                    Text="在左侧色盘上拖动选择色相与饱和度，整体亮度在上方调节" />
                             </StackPanel>
                         </Grid>
                     </StackPanel>
@@ -212,10 +213,7 @@
                 <Border
                     Margin="10"
                     Padding="18,12"
-                    Background="{DynamicResource CardBackground}"
-                    BorderBrush="{DynamicResource CardBorderBrush}"
-                    BorderThickness="1"
-                    CornerRadius="{DynamicResource CardCornerRadius}">
+                    Style="{StaticResource FluentCardStyle}">
                     <StackPanel>
                         <Grid>
                             <StackPanel Orientation="Vertical">
@@ -248,52 +246,33 @@
                                     Foreground="{DynamicResource CardForeground}"
                                     Text="追光范围与取色" />
 
-                                <Grid Margin="0,10,0,0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition />
-                                        <ColumnDefinition Width="Auto" />
-                                        <ColumnDefinition />
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock
-                                        VerticalAlignment="Center"
-                                        FontSize="13"
-                                        Foreground="{DynamicResource CardForeground}"
-                                        Text="内缩(px)" />
-                                    <ui:NumberBox
-                                        Grid.Column="1"
-                                        Margin="8,0,0,0"
-                                        Maximum="512"
-                                        Minimum="0"
-                                        Value="{Binding EdgeOffset, Mode=TwoWay}" />
-                                    <TextBlock
-                                        Grid.Column="2"
-                                        Margin="16,0,0,0"
-                                        VerticalAlignment="Center"
-                                        FontSize="13"
-                                        Foreground="{DynamicResource CardForeground}"
-                                        Text="采样厚度" />
-                                    <ui:NumberBox
-                                        Grid.Column="3"
-                                        Margin="8,0,0,0"
-                                        Maximum="64"
-                                        Minimum="1"
-                                        Value="{Binding SampleDepth, Mode=TwoWay}" />
-                                </Grid>
-
                                 <TextBlock
                                     Margin="0,10,0,0"
                                     FontSize="13"
                                     Foreground="{DynamicResource CardForeground}"
-                                    Text="{Binding SaturationFactor, StringFormat=饱和度 {0:F2}}" />
+                                    Text="{Binding EdgeOffset, StringFormat=内缩 {0:F0}px}" />
                                 <Slider
                                     Margin="0,2,0,0"
-                                    Maximum="3"
-                                    Minimum="0.5"
-                                    SmallChange="0.05"
-                                    Value="{Binding SaturationFactor, Mode=TwoWay}" />
+                                    IsSnapToTickEnabled="True"
+                                    Maximum="100"
+                                    Minimum="0"
+                                    TickFrequency="1"
+                                    Value="{Binding EdgeOffset, Mode=TwoWay}" />
 
-                                <Grid Margin="0,8,0,0">
+                                <TextBlock
+                                    Margin="0,8,0,0"
+                                    FontSize="13"
+                                    Foreground="{DynamicResource CardForeground}"
+                                    Text="{Binding SampleDepth, StringFormat=采样厚度 {0:F0}px}" />
+                                <Slider
+                                    Margin="0,2,0,0"
+                                    IsSnapToTickEnabled="True"
+                                    Maximum="20"
+                                    Minimum="1"
+                                    TickFrequency="1"
+                                    Value="{Binding SampleDepth, Mode=TwoWay}" />
+
+                                <Grid Margin="0,10,0,0">
                                     <StackPanel VerticalAlignment="Center">
                                         <TextBlock
                                             FontSize="13"
@@ -310,6 +289,63 @@
                                         VerticalAlignment="Center"
                                         IsChecked="{Binding ShowSyncRange, Mode=TwoWay}" />
                                 </Grid>
+
+                                <Grid Margin="0,10,0,0">
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock
+                                            FontSize="13"
+                                            Foreground="{DynamicResource CardForeground}"
+                                            Text="自动裁剪黑边" />
+                                        <TextBlock
+                                            Margin="0,2,0,0"
+                                            FontSize="12"
+                                            Foreground="{DynamicResource SecondaryTextBrush}"
+                                            Text="自动识别并跳过全屏视频/游戏的上下或左右黑边" />
+                                    </StackPanel>
+                                    <ui:ToggleSwitch
+                                        HorizontalAlignment="Right"
+                                        VerticalAlignment="Center"
+                                        IsChecked="{Binding AutoCropBlackBars, Mode=TwoWay}" />
+                                </Grid>
+
+                                <TextBlock
+                                    Margin="0,8,0,0"
+                                    FontSize="13"
+                                    Foreground="{DynamicResource CardForeground}"
+                                    Text="{Binding BlackBarLevel, StringFormat=黑边判定阈值 {0:F0}（像素最大通道不超过该值视为黑色）}" />
+                                <Slider
+                                    Margin="0,2,0,0"
+                                    IsSnapToTickEnabled="True"
+                                    Maximum="64"
+                                    Minimum="0"
+                                    TickFrequency="1"
+                                    Value="{Binding BlackBarLevel, Mode=TwoWay}" />
+
+                                <TextBlock
+                                    Margin="0,8,0,0"
+                                    FontSize="13"
+                                    Foreground="{DynamicResource CardForeground}"
+                                    Text="{Binding Smoothing, StringFormat=平滑级别 {0:F2}（0 为关闭，越大过渡越柔和）}" />
+                                <Slider
+                                    Margin="0,2,0,0"
+                                    IsSnapToTickEnabled="True"
+                                    Maximum="0.9"
+                                    Minimum="0"
+                                    TickFrequency="0.05"
+                                    Value="{Binding Smoothing, Mode=TwoWay}" />
+
+                                <TextBlock
+                                    Margin="0,8,0,0"
+                                    FontSize="13"
+                                    Foreground="{DynamicResource CardForeground}"
+                                    Text="{Binding TargetFps, StringFormat=刷新率 {0:F0} FPS（5 ~ 120）}" />
+                                <Slider
+                                    Margin="0,2,0,0"
+                                    IsSnapToTickEnabled="True"
+                                    Maximum="120"
+                                    Minimum="5"
+                                    TickFrequency="1"
+                                    Value="{Binding TargetFps, Mode=TwoWay}" />
                             </StackPanel>
                         </Border>
                     </StackPanel>
@@ -319,10 +355,7 @@
                 <Border
                     Margin="10"
                     Padding="18,12"
-                    Background="{DynamicResource CardBackground}"
-                    BorderBrush="{DynamicResource CardBorderBrush}"
-                    BorderThickness="1"
-                    CornerRadius="{DynamicResource CardCornerRadius}">
+                    Style="{StaticResource FluentCardStyle}">
                     <StackPanel>
                         <Grid>
                             <StackPanel Orientation="Vertical">
@@ -334,7 +367,7 @@
                                     Margin="0,2,0,0"
                                     FontSize="12"
                                     Foreground="{DynamicResource SecondaryTextBrush}"
-                                    Text="根据麦克风音量驱动灯带律动" />
+                                    Text="根据系统声音或麦克风驱动灯带律动（FFT 频谱与节拍）" />
                             </StackPanel>
                             <ui:ToggleSwitch
                                 HorizontalAlignment="Right"
@@ -349,7 +382,39 @@
                             CornerRadius="{DynamicResource InnerCornerRadius}"
                             Visibility="{Binding MicSettingsVisibility}">
                             <StackPanel>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock
+                                        VerticalAlignment="Center"
+                                        FontSize="13"
+                                        Foreground="{DynamicResource CardForeground}"
+                                        Text="音频来源" />
+                                    <ComboBox
+                                        Grid.Column="1"
+                                        Margin="8,0,0,0"
+                                        ItemsSource="{Binding AudioSourceOptions}"
+                                        SelectedIndex="{Binding SelectedAudioSourceIndex, Mode=TwoWay}" />
+                                    <TextBlock
+                                        Grid.Column="2"
+                                        Margin="16,0,0,0"
+                                        VerticalAlignment="Center"
+                                        FontSize="13"
+                                        Foreground="{DynamicResource CardForeground}"
+                                        Text="灯效模式" />
+                                    <ComboBox
+                                        Grid.Column="3"
+                                        Margin="8,0,0,0"
+                                        ItemsSource="{Binding AudioModeOptions}"
+                                        SelectedIndex="{Binding SelectedAudioModeIndex, Mode=TwoWay}" />
+                                </Grid>
+
                                 <TextBlock
+                                    Margin="0,10,0,0"
                                     FontSize="13"
                                     Foreground="{DynamicResource CardForeground}"
                                     Text="{Binding MicGainPercent, StringFormat=灵敏度 {0:F0}%}" />
@@ -358,6 +423,120 @@
                                     Maximum="400"
                                     Minimum="20"
                                     Value="{Binding MicGainPercent, Mode=TwoWay}" />
+
+                                <WrapPanel Margin="0,8,0,0">
+                                    <StackPanel Margin="0,0,16,8" Orientation="Horizontal">
+                                        <TextBlock
+                                            VerticalAlignment="Center"
+                                            FontSize="13"
+                                            Foreground="{DynamicResource CardForeground}"
+                                            Text="颜色 1" />
+                                        <Grid Margin="8,0,0,0">
+                                            <Button
+                                                x:Name="AudioColor1Button"
+                                                Width="30"
+                                                Height="30"
+                                                Padding="0"
+                                                Click="AudioColor1Button_Click"
+                                                ToolTip="点击打开色盘">
+                                                <Border
+                                                    Width="22"
+                                                    Height="22"
+                                                    Background="{Binding AudioColor1Value, Converter={StaticResource ColorToSolidColorBrushConverter}}"
+                                                    BorderBrush="{DynamicResource ControlStrokeColorSecondaryBrush}"
+                                                    BorderThickness="1"
+                                                    CornerRadius="11" />
+                                            </Button>
+                                            <ui:Flyout x:Name="AudioColor1Flyout" Placement="Bottom">
+                                                <controls:ColorWheel
+                                                    Width="140"
+                                                    Height="140"
+                                                    Color="{Binding AudioColor1Value, Mode=TwoWay}" />
+                                            </ui:Flyout>
+                                        </Grid>
+                                        <TextBox
+                                            Width="105"
+                                            Margin="8,0,0,0"
+                                            Text="{Binding AudioColor1Hex, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                    </StackPanel>
+
+                                    <StackPanel Margin="0,0,16,8" Orientation="Horizontal">
+                                        <TextBlock
+                                            VerticalAlignment="Center"
+                                            FontSize="13"
+                                            Foreground="{DynamicResource CardForeground}"
+                                            Text="颜色 2" />
+                                        <Grid Margin="8,0,0,0">
+                                            <Button
+                                                x:Name="AudioColor2Button"
+                                                Width="30"
+                                                Height="30"
+                                                Padding="0"
+                                                Click="AudioColor2Button_Click"
+                                                ToolTip="点击打开色盘">
+                                                <Border
+                                                    Width="22"
+                                                    Height="22"
+                                                    Background="{Binding AudioColor2Value, Converter={StaticResource ColorToSolidColorBrushConverter}}"
+                                                    BorderBrush="{DynamicResource ControlStrokeColorSecondaryBrush}"
+                                                    BorderThickness="1"
+                                                    CornerRadius="11" />
+                                            </Button>
+                                            <ui:Flyout x:Name="AudioColor2Flyout" Placement="Bottom">
+                                                <controls:ColorWheel
+                                                    Width="140"
+                                                    Height="140"
+                                                    Color="{Binding AudioColor2Value, Mode=TwoWay}" />
+                                            </ui:Flyout>
+                                        </Grid>
+                                        <TextBox
+                                            Width="105"
+                                            Margin="8,0,0,0"
+                                            Text="{Binding AudioColor2Hex, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                    </StackPanel>
+
+                                    <StackPanel Margin="0,0,16,8" Orientation="Horizontal">
+                                        <TextBlock
+                                            VerticalAlignment="Center"
+                                            FontSize="13"
+                                            Foreground="{DynamicResource CardForeground}"
+                                            Text="颜色 3" />
+                                        <Grid Margin="8,0,0,0">
+                                            <Button
+                                                x:Name="AudioColor3Button"
+                                                Width="30"
+                                                Height="30"
+                                                Padding="0"
+                                                Click="AudioColor3Button_Click"
+                                                ToolTip="点击打开色盘">
+                                                <Border
+                                                    Width="22"
+                                                    Height="22"
+                                                    Background="{Binding AudioColor3Value, Converter={StaticResource ColorToSolidColorBrushConverter}}"
+                                                    BorderBrush="{DynamicResource ControlStrokeColorSecondaryBrush}"
+                                                    BorderThickness="1"
+                                                    CornerRadius="11" />
+                                            </Button>
+                                            <ui:Flyout x:Name="AudioColor3Flyout" Placement="Bottom">
+                                                <controls:ColorWheel
+                                                    Width="140"
+                                                    Height="140"
+                                                    Color="{Binding AudioColor3Value, Mode=TwoWay}" />
+                                            </ui:Flyout>
+                                        </Grid>
+                                        <TextBox
+                                            Width="105"
+                                            Margin="8,0,0,0"
+                                            Text="{Binding AudioColor3Hex, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                    </StackPanel>
+
+                                    <TextBlock
+                                        Margin="0,0,0,8"
+                                        VerticalAlignment="Center"
+                                        FontSize="12"
+                                        Foreground="{DynamicResource SecondaryTextBrush}"
+                                        Text="支持 #RGB / #RRGGBB" />
+                                </WrapPanel>
                             </StackPanel>
                         </Border>
                     </StackPanel>
@@ -367,10 +546,7 @@
                 <Border
                     Margin="10"
                     Padding="18,12"
-                    Background="{DynamicResource CardBackground}"
-                    BorderBrush="{DynamicResource CardBorderBrush}"
-                    BorderThickness="1"
-                    CornerRadius="{DynamicResource CardCornerRadius}">
+                    Style="{StaticResource FluentCardStyle}">
                     <StackPanel>
                         <TextBlock
                             FontSize="16"
@@ -410,7 +586,7 @@
                                             Height="58"
                                             HorizontalAlignment="Center"
                                             Background="{DynamicResource InnerPanelBrush}"
-                                            CornerRadius="18">
+                                            CornerRadius="29">
                                             <ui:SymbolIcon
                                                 HorizontalAlignment="Center"
                                                 VerticalAlignment="Center"
@@ -449,10 +625,7 @@
             Margin="0,10,0,20"
             Padding="18,16"
             VerticalAlignment="Top"
-            Background="{DynamicResource CardBackground}"
-            BorderBrush="{DynamicResource CardBorderBrush}"
-            BorderThickness="1"
-            CornerRadius="{DynamicResource CardCornerRadius}">
+            Style="{StaticResource FluentCardStyle}">
             <StackPanel>
                 <TextBlock
                     FontSize="16"

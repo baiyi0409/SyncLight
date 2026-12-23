@@ -108,7 +108,37 @@ namespace SyncLight.Common
             if (settings.Direction == DirectionEnum.LeftToRight)
                 return baseSegments;
 
-            // 反向：整条链路倒过来，各段顺序反转，段内方向也反转
+            if (settings.Edge == EdgeEnum.FourSides)
+            {
+                // 四边是闭环：从右到左是“从左下角出发”的镜像，应改为从右下角出发、逆时针绕一圈：
+                // 右(下→上) → 上(右→左) → 左(上→下) → 下(左→右)，首尾都在右下角
+                var countsByEdge = baseSegments.ToDictionary(s => s.Edge, s => s.Count);
+                var mirrored = new List<LayoutSegment>(4);
+                index = 0;
+                var mirroredOrder = new (ScreenEdge Edge, bool Reversed)[]
+                {
+                    (ScreenEdge.Right, true),
+                    (ScreenEdge.Top, true),
+                    (ScreenEdge.Left, false),
+                    (ScreenEdge.Bottom, false)
+                };
+                foreach (var (edge, isReversed) in mirroredOrder)
+                {
+                    if (!countsByEdge.TryGetValue(edge, out int count) || count <= 0)
+                        continue;
+                    mirrored.Add(new LayoutSegment
+                    {
+                        Edge = edge,
+                        LedStart = index,
+                        Count = count,
+                        Reversed = isReversed
+                    });
+                    index += count;
+                }
+                return mirrored;
+            }
+
+            // 三边：整条链路倒过来，各段顺序反转，段内方向也反转（起点变为右下角）
             var reversed = new List<LayoutSegment>(baseSegments.Count);
             index = 0;
             for (int i = baseSegments.Count - 1; i >= 0; i--)

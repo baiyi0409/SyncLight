@@ -11,11 +11,6 @@ namespace SyncLight.Models
         public string Theme { get; set; } = "Light";
 
         /// <summary>
-        /// 窗口材质：Mica / Acrylic / Tabbed / None
-        /// </summary>
-        public string Backdrop { get; set; } = "Mica";
-
-        /// <summary>
         /// 开机自启
         /// </summary>
         public bool StartWithWindows { get; set; }
@@ -29,8 +24,6 @@ namespace SyncLight.Models
         {
             if (Theme != "Light" && Theme != "Dark")
                 Theme = "Light";
-            if (Backdrop is not ("Mica" or "Acrylic" or "Tabbed" or "None"))
-                Backdrop = "Mica";
 
             if (!double.IsFinite(CardCornerRadius))
                 CardCornerRadius = 16;

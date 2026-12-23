@@ -51,7 +51,6 @@ namespace SyncLight.Common
 
         private const int GwlExStyle = -20;
         private const int WsExToolWindow = 0x00000080;
-        private const int WsExLayered = 0x00080000;
         private const uint SwpNoActivate = 0x0010;
         private const uint SwpShowWindow = 0x0040;
         private static readonly IntPtr HwndTopmost = new(-1);
@@ -73,15 +72,18 @@ namespace SyncLight.Common
 
             var window = new Window
             {
+                // 显式清空 WPF-UI 的隐式 Window 样式，避免其模板自带的 1px 外框裁掉/缩放全屏快照
+                Style = new Style(typeof(Window)),
                 WindowStyle = WindowStyle.None,
-                AllowsTransparency = true,
-                Background = Brushes.Transparent,
+                AllowsTransparency = false,
+                Background = Brushes.Black,
                 Topmost = true,
                 ShowInTaskbar = false,
                 ResizeMode = ResizeMode.NoResize,
                 WindowStartupLocation = WindowStartupLocation.Manual,
                 Left = 0,
                 Top = 0,
+                UseLayoutRounding = true,
                 Cursor = Cursors.Cross,
                 Title = "屏幕取色",
                 Content = canvas
@@ -128,7 +130,8 @@ namespace SyncLight.Common
             {
                 var hwnd = new WindowInteropHelper(window).Handle;
                 int exStyle = GetWindowLong(hwnd, GwlExStyle);
-                exStyle |= WsExToolWindow | WsExLayered;
+                // 不使用分层窗口，避免桌面快照被 DWM 二次采样导致文字发虚与边缘出现描边
+                exStyle |= WsExToolWindow;
                 SetWindowLong(hwnd, GwlExStyle, exStyle);
                 SetWindowPos(hwnd, HwndTopmost,
                     virtualScreen.X, virtualScreen.Y, virtualScreen.Width, virtualScreen.Height,
@@ -283,6 +286,11 @@ namespace SyncLight.Common
             public PickerCanvas(ScreenSnapshot snapshot)
             {
                 _snapshot = snapshot;
+                SnapsToDevicePixels = true;
+                UseLayoutRounding = true;
+
+                // 快照按 1:1 物理像素直接绘制，禁止位图插值以免文字发虚、边缘出现半透明采样线
+                RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.NearestNeighbor);
 
                 // 跟随应用当前亮暗主题
                 try

@@ -18,7 +18,7 @@
     Closed="FluentWindow_Closed"
     ExtendsContentIntoTitleBar="True"
     Loaded="FluentWindow_Loaded"
-    WindowBackdropType="Mica"
+    WindowBackdropType="None"
     WindowCornerPreference="Default"
     WindowStartupLocation="CenterScreen"
     mc:Ignorable="d">
