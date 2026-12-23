@@ -147,7 +147,7 @@
                                             <TextBlock
                                                 Margin="8,0,0,0"
                                                 FontSize="12"
-                                                Foreground="{DynamicResource SecondaryTextBrush}"
+                                                Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                                 Text="{Binding Description}" />
                                         </StackPanel>
                                     </DataTemplate>
@@ -242,7 +242,7 @@
                             Grid.Row="2"
                             Margin="0,4,0,0"
                             FontSize="12"
-                            Foreground="{DynamicResource SecondaryTextBrush}"
+                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                             Text="橙点为起点(0)，蓝点为终点；映射测试时起点亮红、终点亮蓝，白色光点沿灯带方向移动" />
                     </Grid>
 
@@ -319,7 +319,8 @@
                                 Maximum="2048"
                                 Minimum="1"
                                 ToolTip="灯带剪短后按实际灯珠数填写"
-                                Value="{Binding LightAmount, Mode=TwoWay}" />
+                                Value="{Binding LightAmount, Mode=TwoWay}"
+                                ValueChanged="LedCountNumberBox_ValueChanged" />
                         </Grid>
 
                         <!--  追光屏幕  -->
@@ -344,7 +345,7 @@
                                             <TextBlock
                                                 Margin="8,0,0,0"
                                                 FontSize="12"
-                                                Foreground="{DynamicResource SecondaryTextBrush}"
+                                                Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                                 Text="{Binding Resolution}" />
                                         </StackPanel>
                                     </DataTemplate>

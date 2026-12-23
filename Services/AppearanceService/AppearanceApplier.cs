@@ -13,12 +13,24 @@ namespace SyncLight.Services.AppearanceService
         private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
         private const string RunValueName = "SyncLight";
 
-        public static void ApplyTheme(string theme)
+        public static void ApplyTheme(string theme, string? accentColor = null)
         {
             try
             {
-                ApplicationThemeManager.Apply(theme == "Dark" ? ApplicationTheme.Dark : ApplicationTheme.Light);
-                ApplyPalette(theme);
+                var appTheme = theme == "Dark" ? ApplicationTheme.Dark : ApplicationTheme.Light;
+                if (TryParseAccentColor(accentColor, out var color))
+                {
+                    // 顺序很重要：先把自定义强调色交给 WPF-UI，再重新应用主题，
+                    // 这样 ToggleSwitch、按钮等基于强调色派生出来的主题画刷才会一起刷新；
+                    // 反过来先应用主题再改强调色会残留旧强调色，导致部分控件颜色异常
+                    ApplicationAccentColorManager.Apply(color, appTheme, false);
+                    ApplicationThemeManager.Apply(appTheme, Wpf.Ui.Controls.WindowBackdropType.None, updateAccent: false);
+                }
+                else
+                {
+                    // 跟随系统：直接使用 WPF-UI 默认主题与系统强调色
+                    ApplicationThemeManager.Apply(appTheme, Wpf.Ui.Controls.WindowBackdropType.None, updateAccent: true);
+                }
             }
             catch (Exception ex)
             {
@@ -27,60 +39,65 @@ namespace SyncLight.Services.AppearanceService
         }
 
         /// <summary>
-        /// 应用自定义配色，提升浅色/深色主题下卡片、描边与次要文字的可读性
+        /// 仅应用强调色（主题不变）
         /// </summary>
-        public static void ApplyPalette(string theme)
+        public static void ApplyAccentColor(string accentColor, string theme)
+        {
+            ApplyTheme(theme, accentColor);
+        }
+
+        public static System.Windows.Media.Color GetSystemAccentColor()
         {
             try
             {
-                var resources = System.Windows.Application.Current?.Resources;
-                if (resources == null)
-                    return;
-
-                bool dark = theme == "Dark";
-
-                resources["ApplicationBackgroundBrush"] = CreateBrush(dark ? "#1B1C20" : "#ECEFF3");
-                resources["CardBackground"] = CreateBrush(dark ? "#2A2C31" : "#FFFFFF");
-                resources["CardForeground"] = CreateBrush(dark ? "#F3F4F6" : "#1B1D22");
-                // Fluent 卡片描边：上浅下深的细微渐变，比纯色线更有层次
-                resources["CardBorderBrush"] = CreateVerticalGradient(
-                    dark ? "#4A4D57" : "#E7EAEF",
-                    dark ? "#34363C" : "#D2D9E3");
-                resources["SecondaryTextBrush"] = CreateBrush(dark ? "#B8BEC9" : "#5B6472");
-                resources["InnerPanelBrush"] = CreateBrush(dark ? "#34373D" : "#F2F5F9");
-                resources["TileHoverBrush"] = CreateBrush(dark ? "#14FFFFFF" : "#0F000000");
-                resources["TileSelectedBrush"] = CreateBrush(dark ? "#33F4A31E" : "#26F4A31E");
+                return ApplicationAccentColorManager.SystemAccent;
             }
-            catch (Exception ex)
+            catch
             {
-                Debug.WriteLine("ApplyPalette failed: " + ex.Message);
+                return System.Windows.Media.Color.FromRgb(0x00, 0x6A, 0xBE);
             }
         }
 
-        private static System.Windows.Media.LinearGradientBrush CreateVerticalGradient(string topHex, string bottomHex)
+        /// <summary>
+        /// 获取当前实际生效的强调色（用于色盘与预览显示）
+        /// </summary>
+        public static System.Windows.Media.Color GetCurrentAccentColor()
         {
-            var brush = new System.Windows.Media.LinearGradientBrush
+            try
             {
-                StartPoint = new System.Windows.Point(0.5, 0),
-                EndPoint = new System.Windows.Point(0.5, 1)
-            };
-            brush.GradientStops.Add(new System.Windows.Media.GradientStop(ParseColor(topHex), 0));
-            brush.GradientStops.Add(new System.Windows.Media.GradientStop(ParseColor(bottomHex), 1));
-            brush.Freeze();
-            return brush;
+                if (System.Windows.Application.Current?.TryFindResource("AccentFillColorDefaultBrush")
+                    is System.Windows.Media.SolidColorBrush brush)
+                {
+                    return System.Windows.Media.Color.FromRgb(brush.Color.R, brush.Color.G, brush.Color.B);
+                }
+            }
+            catch
+            {
+                // 忽略资源读取失败，回退到系统强调色
+            }
+
+            return GetSystemAccentColor();
         }
 
-        private static System.Windows.Media.Color ParseColor(string hex)
+        public static bool TryParseAccentColor(string? accentColor, out System.Windows.Media.Color color)
         {
-            return (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(hex);
-        }
+            color = default;
+            if (string.IsNullOrWhiteSpace(accentColor) ||
+                accentColor.Trim().Equals("System", StringComparison.OrdinalIgnoreCase))
+                return false;
 
-        private static System.Windows.Media.SolidColorBrush CreateBrush(string hex)
-        {
-            var color = ParseColor(hex);
-            var brush = new System.Windows.Media.SolidColorBrush(color);
-            brush.Freeze();
-            return brush;
+            try
+            {
+                var parsed = (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(accentColor.Trim());
+                if (parsed.A == 0)
+                    parsed.A = 255;
+                color = System.Windows.Media.Color.FromRgb(parsed.R, parsed.G, parsed.B);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
         }
 
         public const string CardCornerRadiusKey = "CardCornerRadius";

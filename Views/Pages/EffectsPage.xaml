@@ -28,19 +28,11 @@
                             x:Name="Root"
                             Padding="2"
                             Background="Transparent"
-                            CornerRadius="{DynamicResource CardCornerRadius}">
+                            CornerRadius="{DynamicResource ControlCornerRadius}">
                             <ContentPresenter
                                 HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                                 VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
                         </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Root" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
-                            </Trigger>
-                            <Trigger Property="IsSelected" Value="True">
-                                <Setter TargetName="Root" Property="Background" Value="{DynamicResource AccentFillColorTertiaryBrush}" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
@@ -79,7 +71,7 @@
                             <TextBlock
                                 VerticalAlignment="Center"
                                 FontSize="14"
-                                Foreground="{DynamicResource SecondaryTextBrush}"
+                                Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                 Text="{Binding BrightnessPercent, StringFormat=亮度{0:F0}%}" />
                         </StackPanel>
                         <Slider
@@ -106,7 +98,7 @@
                                 HorizontalAlignment="Right"
                                 VerticalAlignment="Center"
                                 FontSize="12"
-                                Foreground="{DynamicResource SecondaryTextBrush}"
+                                Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                 Text="选择颜色即切换到纯色模式" />
                         </Grid>
 
@@ -201,7 +193,7 @@
                                         Margin="10,0,0,0"
                                         VerticalAlignment="Center"
                                         FontSize="12"
-                                        Foreground="{DynamicResource SecondaryTextBrush}"
+                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                         Text="支持 #RGB / #RRGGBB" />
                                 </StackPanel>
                             </StackPanel>
@@ -224,7 +216,7 @@
                                 <TextBlock
                                     Margin="0,2,0,0"
                                     FontSize="12"
-                                    Foreground="{DynamicResource SecondaryTextBrush}"
+                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                     Text="实时抓取所选屏幕边缘颜色，同步到灯带" />
                             </StackPanel>
                             <ui:ToggleSwitch
@@ -237,7 +229,7 @@
                         <Border
                             Margin="0,12,0,0"
                             Padding="14,12"
-                            Background="{DynamicResource InnerPanelBrush}"
+                            Background="{DynamicResource CardBackgroundFillColorSecondaryBrush}"
                             CornerRadius="{DynamicResource InnerCornerRadius}"
                             Visibility="{Binding SyncSettingsVisibility}">
                             <StackPanel>
@@ -281,7 +273,7 @@
                                         <TextBlock
                                             Margin="0,2,0,0"
                                             FontSize="12"
-                                            Foreground="{DynamicResource SecondaryTextBrush}"
+                                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                             Text="在所选屏幕上叠加显示当前取色的边条与灯珠位置（鼠标穿透）" />
                                     </StackPanel>
                                     <ui:ToggleSwitch
@@ -299,7 +291,7 @@
                                         <TextBlock
                                             Margin="0,2,0,0"
                                             FontSize="12"
-                                            Foreground="{DynamicResource SecondaryTextBrush}"
+                                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                             Text="自动识别并跳过全屏视频/游戏的上下或左右黑边" />
                                     </StackPanel>
                                     <ui:ToggleSwitch
@@ -366,7 +358,7 @@
                                 <TextBlock
                                     Margin="0,2,0,0"
                                     FontSize="12"
-                                    Foreground="{DynamicResource SecondaryTextBrush}"
+                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                     Text="根据系统声音或麦克风驱动灯带律动（FFT 频谱与节拍）" />
                             </StackPanel>
                             <ui:ToggleSwitch
@@ -378,7 +370,7 @@
                         <Border
                             Margin="0,12,0,0"
                             Padding="14,12"
-                            Background="{DynamicResource InnerPanelBrush}"
+                            Background="{DynamicResource CardBackgroundFillColorSecondaryBrush}"
                             CornerRadius="{DynamicResource InnerCornerRadius}"
                             Visibility="{Binding MicSettingsVisibility}">
                             <StackPanel>
@@ -534,7 +526,7 @@
                                         Margin="0,0,0,8"
                                         VerticalAlignment="Center"
                                         FontSize="12"
-                                        Foreground="{DynamicResource SecondaryTextBrush}"
+                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                         Text="支持 #RGB / #RRGGBB" />
                                 </WrapPanel>
                             </StackPanel>
@@ -555,7 +547,7 @@
                         <TextBlock
                             Margin="0,2,0,0"
                             FontSize="12"
-                            Foreground="{DynamicResource SecondaryTextBrush}"
+                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                             Text="设备内置灯效，由灯带控制器自主运行" />
                         <ListBox
                             Margin="0,12,0,0"
@@ -585,8 +577,17 @@
                                             Width="58"
                                             Height="58"
                                             HorizontalAlignment="Center"
-                                            Background="{DynamicResource InnerPanelBrush}"
                                             CornerRadius="29">
+                                            <Border.Style>
+                                                <Style TargetType="Border">
+                                                    <Setter Property="Background" Value="{DynamicResource CardBackgroundFillColorSecondaryBrush}" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                                                            <Setter Property="Background" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Border.Style>
                                             <ui:SymbolIcon
                                                 HorizontalAlignment="Center"
                                                 VerticalAlignment="Center"
@@ -597,7 +598,7 @@
                                                         <Setter Property="Foreground" Value="{DynamicResource CardForeground}" />
                                                         <Style.Triggers>
                                                             <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
-                                                                <Setter Property="Foreground" Value="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                                                                <Setter Property="Foreground" Value="{DynamicResource TextOnAccentFillColorPrimaryBrush}" />
                                                             </DataTrigger>
                                                         </Style.Triggers>
                                                     </Style>
@@ -608,8 +609,19 @@
                                             Margin="0,6,0,0"
                                             HorizontalAlignment="Center"
                                             FontSize="12"
-                                            Foreground="{DynamicResource CardForeground}"
-                                            Text="{Binding Name}" />
+                                            Text="{Binding Name}">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Foreground" Value="{DynamicResource CardForeground}" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                                                            <Setter Property="Foreground" Value="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                                                            <Setter Property="FontWeight" Value="SemiBold" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
                                     </StackPanel>
                                 </DataTemplate>
                             </ListBox.ItemTemplate>
@@ -634,7 +646,7 @@
                 <TextBlock
                     Margin="0,12,0,0"
                     FontSize="13"
-                    Foreground="{DynamicResource SecondaryTextBrush}"
+                    Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                     Text="当前灯效" />
                 <TextBlock
                     Margin="0,4,0,0"
@@ -645,7 +657,7 @@
                 <TextBlock
                     Margin="0,16,0,0"
                     FontSize="13"
-                    Foreground="{DynamicResource SecondaryTextBrush}"
+                    Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                     Text="输出帧率" />
                 <TextBlock
                     Margin="0,4,0,0"
@@ -655,7 +667,7 @@
                 <TextBlock
                     Margin="0,16,0,6"
                     FontSize="13"
-                    Foreground="{DynamicResource SecondaryTextBrush}"
+                    Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                     Text="灯珠输出颜色（处理后）" />
                 <controls:ColorStripPreview
                     Height="70"

@@ -92,7 +92,7 @@ namespace SyncLight
         private void FluentWindow_Loaded(object sender, RoutedEventArgs e)
         {
             var appearance = _settingsService.Current.Appearance;
-            AppearanceApplier.ApplyTheme(appearance.Theme);
+            AppearanceApplier.ApplyTheme(appearance.Theme, appearance.AccentColor);
 
             _viewModel.Navigate((MenuBar)MenuBar.SelectedItem);
 

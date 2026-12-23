@@ -2,6 +2,7 @@
     x:Class="SyncLight.Views.Pages.SettingsPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="clr-namespace:SyncLight.Controls"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:local="clr-namespace:SyncLight.Views.Pages"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
@@ -43,7 +44,7 @@
                         <TextBlock
                             Margin="0,2,0,0"
                             FontSize="12"
-                            Foreground="{DynamicResource SecondaryTextBrush}"
+                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                             Text="选择应用界面的浅色或深色主题" />
                     </StackPanel>
                     <ComboBox
@@ -52,6 +53,78 @@
                         VerticalAlignment="Center"
                         ItemsSource="{Binding ThemeOptions}"
                         SelectedIndex="{Binding ThemeIndex, Mode=TwoWay}" />
+                </Grid>
+            </Border>
+
+            <!--  主题色  -->
+            <Border
+                Margin="0,0,0,12"
+                Padding="18,14"
+                Style="{StaticResource FluentCardStyle}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <ui:SymbolIcon
+                        VerticalAlignment="Center"
+                        FontSize="24"
+                        Foreground="{DynamicResource CardForeground}"
+                        Symbol="ColorBackground24" />
+                    <StackPanel Grid.Column="1" Margin="14,0,0,0" VerticalAlignment="Center">
+                        <TextBlock
+                            FontSize="15"
+                            Foreground="{DynamicResource CardForeground}"
+                            Text="主题色" />
+                        <TextBlock
+                            Margin="0,2,0,0"
+                            FontSize="12"
+                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                            Text="用于按钮、开关、选中项等主题元素；可选择跟随系统或自定义颜色" />
+                    </StackPanel>
+                    <StackPanel
+                        Grid.Column="2"
+                        VerticalAlignment="Center"
+                        Orientation="Horizontal">
+                        <TextBlock
+                            Margin="0,0,10,0"
+                            VerticalAlignment="Center"
+                            FontSize="13"
+                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                            Text="{Binding AccentColorText}" />
+                        <Grid>
+                            <Button
+                                x:Name="AccentColorButton"
+                                Width="38"
+                                Height="38"
+                                Padding="0"
+                                Click="AccentColorButton_Click"
+                                ToolTip="点击打开色盘">
+                                <Border
+                                    Width="26"
+                                    Height="26"
+                                    Background="{Binding AccentPreviewBrush}"
+                                    BorderBrush="{DynamicResource ControlStrokeColorSecondaryBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="13" />
+                            </Button>
+                            <ui:Flyout x:Name="AccentColorFlyout" Placement="Left">
+                                <StackPanel Width="176">
+                                    <controls:ColorWheel
+                                        Width="150"
+                                        Height="150"
+                                        HorizontalAlignment="Center"
+                                        Color="{Binding AccentColorValue, Mode=TwoWay}" />
+                                    <Button
+                                        Margin="0,10,0,0"
+                                        HorizontalAlignment="Stretch"
+                                        Command="{Binding UseSystemAccentCommand}"
+                                        Content="跟随系统" />
+                                </StackPanel>
+                            </ui:Flyout>
+                        </Grid>
+                    </StackPanel>
                 </Grid>
             </Border>
 
@@ -79,7 +152,7 @@
                         <TextBlock
                             Margin="0,2,0,0"
                             FontSize="12"
-                            Foreground="{DynamicResource SecondaryTextBrush}"
+                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                             Text="调整卡片与面板的圆角大小，0 为直角" />
                     </StackPanel>
                     <StackPanel
@@ -129,7 +202,7 @@
                         <TextBlock
                             Margin="0,2,0,0"
                             FontSize="12"
-                            Foreground="{DynamicResource SecondaryTextBrush}"
+                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                             Text="登录 Windows 后自动启动 SyncLight" />
                     </StackPanel>
                     <ui:ToggleSwitch

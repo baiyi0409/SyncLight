@@ -40,7 +40,7 @@
                                 <TextBlock
                                     Margin="0,2,0,0"
                                     FontSize="12"
-                                    Foreground="{DynamicResource SecondaryTextBrush}"
+                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                     Text="把灯带均分为 4 段，依次输出 红 / 绿 / 蓝 / 白，颜色照到墙上后对照实物调整参数" />
                             </StackPanel>
                             <ui:ToggleSwitch
@@ -52,7 +52,7 @@
                         <Border
                             Margin="0,12,0,0"
                             Padding="10,8"
-                            Background="{DynamicResource InnerPanelBrush}"
+                            Background="{DynamicResource CardBackgroundFillColorSecondaryBrush}"
                             CornerRadius="{DynamicResource InnerCornerRadius}"
                             Visibility="{Binding CalibrationHintVisibility}">
                             <TextBlock
@@ -64,7 +64,7 @@
                         <TextBlock
                             Margin="0,14,0,0"
                             FontSize="13"
-                            Foreground="{DynamicResource SecondaryTextBrush}"
+                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                             Text="{Binding LedCountText}" />
 
                         <ItemsControl Margin="0,8,0,0" ItemsSource="{Binding Zones}">
@@ -200,7 +200,7 @@
                             <TextBlock
                                 Margin="0,8,0,0"
                                 FontSize="13"
-                                Foreground="{DynamicResource SecondaryTextBrush}"
+                                Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                 TextWrapping="Wrap"
                                 Text="全屏显示测试图案（四色象限 / 边缘色带 / 彩虹渐变 / 纯白），配合屏幕追光用肉眼确认粘贴方向、边数与颜色映射是否正确。已连接时会自动开启屏幕追光。" />
                             <Button
@@ -224,31 +224,31 @@
                         <TextBlock
                             Margin="0,12,0,0"
                             FontSize="13"
-                            Foreground="{DynamicResource SecondaryTextBrush}"
+                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                             TextWrapping="Wrap"
                             Text="1. 先连接设备，在“设备”页确认粘贴方向与灯珠数量正确。" />
                         <TextBlock
                             Margin="0,10,0,0"
                             FontSize="13"
-                            Foreground="{DynamicResource SecondaryTextBrush}"
+                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                             TextWrapping="Wrap"
                             Text="2. 打开左侧开关，灯带会按序号分成四段显示：红、绿、蓝、白。" />
                         <TextBlock
                             Margin="0,10,0,0"
                             FontSize="13"
-                            Foreground="{DynamicResource SecondaryTextBrush}"
+                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                             TextWrapping="Wrap"
                             Text="3. 观察墙面颜色：“红色不够红”可以提高饱和度，或单独拉高红/绿/蓝通道增益；偏色时降低对应通道。" />
                         <TextBlock
                             Margin="0,10,0,0"
                             FontSize="13"
-                            Foreground="{DynamicResource SecondaryTextBrush}"
+                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                             TextWrapping="Wrap"
                             Text="4. 亮度偏暗或灰蒙蒙时适当调整 Gamma；所有参数会实时作用于之后的所有灯效，并自动保存。" />
                         <TextBlock
                             Margin="0,10,0,0"
                             FontSize="13"
-                            Foreground="{DynamicResource SecondaryTextBrush}"
+                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                             TextWrapping="Wrap"
                             Text="5. 校准完成后关闭左侧开关即可，颜色参数会保留。" />
                         </StackPanel>

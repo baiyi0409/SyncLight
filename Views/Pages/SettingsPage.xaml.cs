@@ -29,5 +29,8 @@ namespace SyncLight.Views.Pages
             _viewModel = viewModel;
             this.DataContext = _viewModel;
         }
+
+        private void AccentColorButton_Click(object sender, RoutedEventArgs e)
+            => AccentColorFlyout.IsOpen = !AccentColorFlyout.IsOpen;
     }
 }
